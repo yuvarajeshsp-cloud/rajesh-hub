@@ -142,6 +142,28 @@ def cmd_manual(args):
     return 0
 
 
+def cmd_draw(args):
+    """Draw trader/plan.json on the TradingView chart (range box, entry, stop, targets)."""
+    from fxcore import tradingview
+    config = store.load_config()
+    pl = store.read_json(args.plan or store.path("plan.json"))
+    if not pl:
+        print("No plan. Run: plan.py make SYMBOL --write")
+        return 1
+    spec = I.get(pl["symbol"])
+    day = _dt.date.fromisoformat(pl["range"]["day"])
+    w = S.window(spec, pl["range"]["name"], day)
+    try:
+        ids = tradingview.draw_plan(pl, spec, w, config, fmt=lambda x: I.fmt_price(x, spec))
+    except tradingview.TVError as e:
+        print("NOT DRAWN:", e)
+        return 2
+    print("drew %d shapes for %s %s on %s: range, entry %s, stop %s, %s" % (
+        len(ids), pl["side"].upper(), pl["symbol"], spec["tradingview"], I.fmt_price(pl["entry"], spec),
+        I.fmt_price(pl["stop"], spec), ", ".join("TP%d %s" % (i, I.fmt_price(t["price"], spec)) for i, t in enumerate(pl["targets"], 1))))
+    return 0
+
+
 def main(argv=None):
     cli_setup()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -153,7 +175,7 @@ def main(argv=None):
         p.add_argument("--range")
         p.add_argument("--direction", default="any", choices=["any", "long", "short"])
         p.add_argument("--tf", type=int, default=5)
-        p.add_argument("--source", default="auto", choices=["auto", "cache", "yahoo", "mt5"])
+        p.add_argument("--source", default="auto", choices=["auto", "cache", "tradingview", "yahoo", "mt5"])
         p.add_argument("--offline", action="store_true")
         p.add_argument("--now")
 
@@ -182,8 +204,10 @@ def main(argv=None):
     m.add_argument("--range")
     m.add_argument("--now")
     planargs(m)
+    dr = sub.add_parser("draw")
+    dr.add_argument("--plan")
     args = ap.parse_args(argv)
-    return {"check": cmd_check, "watch": cmd_watch, "make": cmd_make, "manual": cmd_manual}[args.cmd](args)
+    return {"check": cmd_check, "watch": cmd_watch, "make": cmd_make, "manual": cmd_manual, "draw": cmd_draw}[args.cmd](args)
 
 
 if __name__ == "__main__":

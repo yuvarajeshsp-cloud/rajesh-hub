@@ -23,6 +23,8 @@ python3 "${CLAUDE_SKILL_DIR}/scan.py"                                   # the wa
 python3 "${CLAUDE_SKILL_DIR}/scan.py" --symbols XAUUSD,EURUSD --setup both --range london
 python3 "${CLAUDE_SKILL_DIR}/scan.py" --symbols ES,NQ,GC --range orb --write
 python3 "${CLAUDE_SKILL_DIR}/scan.py" list                               # specs, brokers, VERIFY flags
+python3 "${CLAUDE_SKILL_DIR}/scan.py" tv                                 # is the TradingView chart connected?
+python3 "${CLAUDE_SKILL_DIR}/scan.py" --symbols XAUUSD --range ny --source tradingview --write
 python3 "${CLAUDE_SKILL_DIR}/scan.py" import XAUUSD ~/Downloads/XAUUSD_M5.csv --csv-tz NY+7
 ```
 
@@ -30,6 +32,18 @@ python3 "${CLAUDE_SKILL_DIR}/scan.py" import XAUUSD ~/Downloads/XAUUSD_M5.csv --
 
 ## Data, in order of preference
 
+0. **Your TradingView chart** (`--source tradingview`, and first in `auto`).
+   Reads the bars TradingView Desktop has loaded, through its DevTools port.
+   TradingView must be started with that port on: the TradingView MCP's
+   `tv_launch`, or on a Mac `open -a TradingView --args --remote-debugging-port=9222`
+   (Windows: `TradingView.exe --remote-debugging-port=9222`). Check it with
+   `scan.py tv`. If the chart shows another symbol or timeframe, the scanner
+   switches it, reads, and switches it back (`"tradingview": {"switch_chart": false}`
+   in config forbids that). Each instrument's chart symbol is `tradingview` in
+   its spec (`OANDA:XAUUSD`, `CME_MINI:ES1!`, `MCX:GOLD1!`, `NSE:NIFTY1!`...);
+   point it at your own feed in `trader/instruments.json`. A chart holds a few
+   days of 5-minute bars; every read is merged into `trader/bars/`, so the
+   history the time machine needs builds up day by day.
 1. **A CSV export** loaded once with `import` (every skill then reads it from the cache). MT5: right-click
    chart > Bars > Export (or Ctrl+U). NinjaTrader: Tools > Historical Data >
    Export. MT5 servers usually run on "NY+7" time (GMT+2 winter / GMT+3
@@ -77,3 +91,4 @@ done, no trigger) · `triggered` (side, bar, close) · `expired` · `filtered`
 
 - Never call a scan result a recommendation. It is a rule firing on bars.
 - Never present proxy (Yahoo futures) prices as broker prices.
+- TradingView is a chart, not a broker: nothing here places an order through it.

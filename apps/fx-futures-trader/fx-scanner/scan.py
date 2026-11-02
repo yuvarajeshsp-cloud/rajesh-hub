@@ -112,6 +112,26 @@ def cmd_import(args):
     return 0 if data else 1
 
 
+def cmd_tv(args):
+    """Is the TradingView chart reachable, and what is it showing?"""
+    from fxcore import tradingview
+    config = store.load_config()
+    try:
+        with tradingview.Chart(port=(config.get("tradingview") or {}).get("port")) as ch:
+            st = ch.state()
+            bars = ch.bars()
+    except tradingview.TVError as e:
+        print("NOT CONNECTED:", e)
+        return 2
+    zone = config.get("display_tz", "UTC")
+    print("CONNECTED: chart shows %s on %s-minute bars, %d bars loaded" % (st.get("pro_name") or st["symbol"], st["resolution"], len(bars)))
+    if bars:
+        print("  from %s to %s, last close %s" % (store.fmt_t(bars[0][0], zone, True), store.fmt_t(bars[-1][0], zone, True), bars[-1][4]))
+    known = [k for k, v in I.load_all().items() if v.get("tradingview") and tradingview.same_symbol(st, v["tradingview"])]
+    print("  pack instrument: %s" % (", ".join(known) or "none (add \"tradingview\" to an instrument in trader/instruments.json)"))
+    return 0
+
+
 def main(argv=None):
     cli_setup()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -123,13 +143,14 @@ def main(argv=None):
         p.add_argument("--range", help="range name, or 'all'")
         p.add_argument("--direction", default="any", choices=["any", "long", "short"])
         p.add_argument("--tf", type=int, default=5)
-        p.add_argument("--source", default="auto", choices=["auto", "cache", "yahoo", "mt5"])
+        p.add_argument("--source", default="auto", choices=["auto", "cache", "tradingview", "yahoo", "mt5"])
         p.add_argument("--offline", action="store_true")
         p.add_argument("--min-range-atr", type=float)
         p.add_argument("--max-range-atr", type=float)
         p.add_argument("--now")
         p.add_argument("--write", action="store_true")
     sub.add_parser("list")
+    sub.add_parser("tv")
     im = sub.add_parser("import")
     im.add_argument("symbol")
     im.add_argument("file")
@@ -138,6 +159,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.cmd == "list":
         return cmd_list(args)
+    if args.cmd == "tv":
+        return cmd_tv(args)
     if args.cmd == "import":
         return cmd_import(args)
     return cmd_scan(args)

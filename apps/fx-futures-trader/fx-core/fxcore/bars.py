@@ -186,10 +186,11 @@ def read_cache(symbol, tf_min):
 
 
 def load(spec, tf_min=5, source="auto", days=60, csv_path=None, config=None, csv_tz=None, offline=False):
-    """Bars for one instrument. source: auto | cache | csv | yahoo | mt5.
+    """Bars for one instrument. source: auto | cache | csv | tradingview | yahoo | mt5.
 
-    auto: CSV if given, else MT5 when the instrument has an MT5 symbol and the
-    package works, else Yahoo when the instrument has a Yahoo symbol, else cache.
+    auto: CSV if given, else your TradingView chart when TradingView Desktop is
+    open with its debug port, else MT5 when the instrument has an MT5 symbol and
+    the package works, else Yahoo, else the cache.
     Whatever is fetched is merged into trader/bars/ so later runs work offline.
     """
     config = config or store.load_config()
@@ -202,17 +203,21 @@ def load(spec, tf_min=5, source="auto", days=60, csv_path=None, config=None, csv
     if source == "cache" or offline or os.environ.get("FX_OFFLINE"):
         return read_cache(sym, tf_min), "cache"
     errors = []
-    order = [source] if source != "auto" else ["mt5", "yahoo"]
+    order = [source] if source != "auto" else ["tradingview", "mt5", "yahoo"]
     for src in order:
         try:
-            if src == "mt5" and spec.get("brokers", {}).get("mt5"):
+            if src == "tradingview" and spec.get("tradingview"):
+                from . import tradingview
+                bars = tradingview.fetch(spec, tf_min, config)
+            elif src == "mt5" and spec.get("brokers", {}).get("mt5"):
                 bars = mt5_bars(spec["brokers"]["mt5"], tf_min, server_tz=config["brokers"]["mt5"].get("server_tz", "NY+7"))
             elif src == "yahoo" and spec.get("yahoo"):
                 bars = yahoo_bars(spec["yahoo"], tf_min, days)
             else:
                 continue
             save_cache(sym, tf_min, bars)
-            label = src + (" (proxy %s)" % spec["yahoo"] if src == "yahoo" and spec.get("yahoo_proxy") else "")
+            label = src + (" (proxy %s)" % spec["yahoo"] if src == "yahoo" and spec.get("yahoo_proxy") else "") + \
+                (" %s" % spec["tradingview"] if src == "tradingview" else "")
             return read_cache(sym, tf_min), label
         except Exception as e:  # fall through to the next source, then the cache
             errors.append("%s: %s" % (src, e))

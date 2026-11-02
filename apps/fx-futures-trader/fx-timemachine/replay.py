@@ -136,7 +136,7 @@ def main(argv=None):
     r.add_argument("--seed", type=int, default=7)
     r.add_argument("--sessions", type=int, default=60)
     r.add_argument("--tf", type=int, default=5)
-    r.add_argument("--source", default="cache", choices=["auto", "cache", "yahoo", "mt5"])
+    r.add_argument("--source", default="cache", choices=["auto", "cache", "tradingview", "yahoo", "mt5"])
     r.add_argument("--offline", action="store_true")
     r.add_argument("--now")
     r.add_argument("--write", action="store_true")

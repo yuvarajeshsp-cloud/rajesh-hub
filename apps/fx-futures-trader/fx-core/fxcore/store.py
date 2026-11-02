@@ -27,6 +27,7 @@ DEFAULT_CONFIG = {
         "ninjatrader": {"incoming": None, "outgoing": None, "account": "Sim101", "mode": "protect",
                         "atm_templates": {}, "contract_months": {}}
     },
+    "tradingview": {"port": 9222, "switch_chart": True},
     "rates": {},
     "plan": {"targets_r": [1, 2, 3], "split": [0.3334, 0.3333, 0.3333], "be_after_tp1": True},
     "limits": {

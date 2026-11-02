@@ -25,6 +25,14 @@ python3 "${CLAUDE_SKILL_DIR}/plan.py" manual XAUUSD --side long --entry 2650.20 
 
 `--write` saves `trader/plan.json`, which fx-timemachine and fx-risk read.
 
+```bash
+python3 "${CLAUDE_SKILL_DIR}/plan.py" make XAUUSD --range ny --source tradingview --write
+python3 "${CLAUDE_SKILL_DIR}/plan.py" draw        # range box, entry, stop, TP1-TP3 on your TradingView chart
+```
+
+`draw` switches the chart to the plan's symbol and adds six drawings (it does
+not remove old ones). It only draws; it never places an order.
+
 ## Stops
 
 | `--stop` | stop at |
@@ -54,7 +62,8 @@ stop+target OCO pair per leg. Defaults come from `plan` in `trader/config.json`.
    price distance), each target with its R and share, breakeven rule, flat-by.
 3. If the user wants a different stop or targets, rebuild; never edit
    `plan.json` by hand.
-4. Next: `/fx-timemachine` to replay it, then `/fx-risk`.
+4. If TradingView is connected (`scan.py tv`), offer `draw` so the user sees the plan on their chart.
+5. Next: `/fx-timemachine` to replay it, then `/fx-risk`.
 
 ## Never
 

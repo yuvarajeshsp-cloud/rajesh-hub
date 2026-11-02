@@ -77,10 +77,14 @@ Then `cp fx-risk/config.example.json trader/config.json` and edit it
 
 | | data | execution |
 | --- | --- | --- |
-| Forex, XAUUSD, XAGUSD | MT5 package, CSV, Yahoo (gold/silver via COMEX futures as a proxy) | MT5 |
-| CME futures | Yahoo, NinjaTrader CSV export | NinjaTrader 8 |
-| MCX | CSV from your broker | signals only |
-| NSE index futures | Yahoo cash index (proxy), CSV | signals only |
+| Forex, XAUUSD, XAGUSD | TradingView chart, MT5 package, CSV, Yahoo (gold/silver via COMEX futures as a proxy) | MT5 |
+| CME futures | TradingView chart, Yahoo, NinjaTrader CSV export | NinjaTrader 8 |
+| MCX | TradingView chart (`MCX:` symbols, needs that data on your TradingView plan), CSV from your broker | signals only |
+| NSE index futures | TradingView chart (`NSE:` futures), Yahoo cash index (proxy), CSV | signals only |
+
+**TradingView.** With TradingView Desktop started with `--remote-debugging-port=9222`,
+`--source tradingview` reads your chart's bars directly and `plan.py draw` puts the
+plan on the chart. `scan.py tv` checks the connection. Read and draw only.
 
 ## Safety
 
@@ -114,7 +118,7 @@ Then `cp fx-risk/config.example.json trader/config.json` and edit it
 cd apps/fx-futures-trader && python3 -m unittest discover -s tests -v
 ```
 
-36 offline tests on synthetic bars: time zones and DST against the system
+41 offline tests (36 on synthetic bars, 5 on real OANDA gold bars through a fake TradingView endpoint): time zones and DST against the system
 database, CSV readers (MT5 server time, NinjaTrader bar-end stamps), both
 setups, stops and the trade walk, the replay's determinism, sizing in USD and
 INR accounts, every risk rule, the yes rules, the MT5 ticket file and result
