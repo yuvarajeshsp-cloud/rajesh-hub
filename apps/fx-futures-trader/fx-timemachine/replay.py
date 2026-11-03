@@ -35,7 +35,12 @@ def history(data, spec, pl, before_t, sessions):
         path = [b for b in data if ev["trigger_close_t"] <= b[0] < end]
         if not path:
             continue
-        res = P.walk(path, hp["side"], hp["entry"], hp["stop"], hp["targets"], hp["be_after_tp1"])
+        tb = ev["trigger_bar"]
+        if rule["setup"] == "smc" and (tb[3] <= hp["stop"] if hp["side"] == "long" else tb[2] >= hp["stop"]):
+            # filled inside the bar that also reached the stop: count it as stopped
+            res = {"outcome": "stop", "r": -1.0}
+        else:
+            res = P.walk(path, hp["side"], hp["entry"], hp["stop"], hp["targets"], hp["be_after_tp1"])
         tally["fired"] += 1
         tally["same_side"] += hp["side"] == pl["side"]
         tally["outcomes"][res["outcome"]] = tally["outcomes"].get(res["outcome"], 0) + 1

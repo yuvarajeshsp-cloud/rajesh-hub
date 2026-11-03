@@ -36,9 +36,17 @@ def describe(ev, spec, config):
         lines.append("range %s - %s" % (p(ev["range_low"]), p(ev["range_high"])))
     st = ev["state"]
     if st == "triggered":
-        lines.append("TRIGGERED %s: bar closing %s closed at %s" % (ev["side"].upper(), store.fmt_both(ev["trigger_close_t"], z, config), p(ev["entry"])))
+        if ev["setup"] == "smc":
+            lines.append("TRIGGERED %s: swept %s, structure shift past %s at %s, filled in the gap %s-%s at %s (bar closing %s)" % (
+                ev["side"].upper(), p(ev["extreme"]), p(ev["mss_level"]), store.fmt_t(ev["mss_t"], z), p(ev["fvg_low"]),
+                p(ev["fvg_high"]), p(ev["entry"]), store.fmt_both(ev["trigger_close_t"], z, config)))
+        else:
+            lines.append("TRIGGERED %s: bar closing %s closed at %s" % (ev["side"].upper(), store.fmt_both(ev["trigger_close_t"], z, config), p(ev["entry"])))
     elif st == "waiting":
-        lines.append("WAITING: no closed bar has %s yet" % ("closed beyond the range" if ev["setup"] == "break" else "swept and closed back inside"))
+        if ev["setup"] == "smc":
+            lines.append("WAITING: %s" % (ev.get("note") or "no sweep of the range yet"))
+        else:
+            lines.append("WAITING: no closed bar has %s yet" % ("closed beyond the range" if ev["setup"] == "break" else "swept and closed back inside"))
     elif st == "forming":
         lines.append("FORMING: the range is still being built until %s" % store.fmt_t(w["end"], z))
     elif st == "waiting_for_range":
@@ -109,7 +117,8 @@ def cmd_make(args):
     targets = [float(x) for x in (args.targets.split(",") if args.targets else config["plan"]["targets_r"])]
     split = [float(x) for x in args.split.split(",")] if args.split else (config["plan"]["split"] if len(config["plan"]["split"]) == len(targets) else None)
     be = config["plan"]["be_after_tp1"] if args.be is None else args.be
-    pl = P.build(ev, spec, stop=args.stop, targets_r=targets, split=split, be_after_tp1=be, entry=args.entry)
+    stop = args.stop or ("extreme" if ev["setup"] == "smc" else "range_mid")
+    pl = P.build(ev, spec, stop=stop, targets_r=targets, split=split, be_after_tp1=be, entry=args.entry)
     pl["source"] = ev.get("source")
     print()
     print(describe_plan(pl, spec, config))
@@ -178,7 +187,7 @@ def main(argv=None):
 
     def common(p):
         p.add_argument("symbol")
-        p.add_argument("--setup", default="break", choices=list(S.SETUPS))
+        p.add_argument("--setup", default="smc", choices=list(S.SETUPS))
         p.add_argument("--range")
         p.add_argument("--direction", default="any", choices=["any", "long", "short"])
         p.add_argument("--tf", type=int, default=5)
@@ -200,7 +209,7 @@ def main(argv=None):
             p.add_argument("--every", type=int, default=30)
             p.add_argument("--max-min", type=int, default=120)
         if name == "make":
-            p.add_argument("--stop", default="range_mid", help=P.STOPS)
+            p.add_argument("--stop", help=P.STOPS + " (default: extreme for smc, range_mid otherwise)")
             p.add_argument("--entry", type=float, help="your actual or intended entry price")
             planargs(p)
     m = sub.add_parser("manual")

@@ -2,15 +2,17 @@
 name: fx-scanner
 description: >-
   Chart scanner for forex, gold/silver CFDs, CME futures (ES, NQ, GC, CL and
-  micros) and Indian MCX/NSE futures. Finds range breakouts (Asian range,
+  micros) and Indian MCX/NSE futures. Default setup is SMC (Smart Money
+  Concepts: range liquidity sweep, market structure shift, fair value gap
+  retrace). Also finds range breakouts (Asian range,
   London open, US open, MCX/NSE opening range) and liquidity sweeps (a bar
   that runs the range high/low and closes back inside), with range size vs
   daily ATR and trend. Also lists instrument specs and imports MT5 or
   NinjaTrader CSV exports. Use when the user says "scan", "any setups",
-  "what's breaking out", "check gold / EURUSD / ES", "Asian range",
+  "what's breaking out", "check gold / EURUSD / ES", "Asian range", "SMC", "smart money", "order flow", "FVG",
   "London breakout", "liquidity sweep", "import my MT5 data", or starts the
   trading day.
-argument-hint: "[symbols] [--setup break|sweep|both] [--range NAME]"
+argument-hint: "[symbols] [--setup smc|break|sweep|both|all] [--range NAME]"
 ---
 
 # fx-scanner
@@ -72,6 +74,18 @@ MCX has no free feed here: import a CSV from your broker's terminal.
 
 Each range is valid until its `until` time; after that the state is `expired`.
 
+## Setups (`--setup`, default `smc`)
+
+| setup | fires on |
+| --- | --- |
+| `smc` | price trades below the range low (or above the high), then a bar closes beyond the last swing high (low) before that sweep: a market structure shift. The move must leave a fair value gap (bar[i-2] high below bar[i] low, mirrored for shorts), preferring the one the shift bar leaves. Entry is the first later bar back into the gap, at the gap edge. A new extreme past the sweep cancels the shift and starts over. `extreme` = the sweep low/high |
+| `break` | the first bar that closes beyond the range |
+| `sweep` | a bar that trades through the range and closes back inside |
+
+`both` = break and sweep; `all` = every setup. While SMC waits, the detail
+column says which stage each side is at (swept, waiting for the shift, waiting
+for the retrace into the gap).
+
 ## States
 
 `waiting_for_range` · `forming` (range still building) · `waiting` (range
@@ -80,7 +94,7 @@ done, no trigger) · `triggered` (side, bar, close) · `expired` · `filtered`
 
 ## Steps
 
-1. Run the scan for what the user asked (default: the watchlist, `break`).
+1. Run the scan for what the user asked (default: the watchlist, `smc`).
 2. Show the table. For each `triggered` row say what fired, at what time in
    the market's zone and IST, and how big the range is vs daily ATR (a
    range under ~0.15x ATR is noise; over ~0.6x often means the move already happened).

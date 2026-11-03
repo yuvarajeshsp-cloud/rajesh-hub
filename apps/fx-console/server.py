@@ -273,7 +273,7 @@ def script(rel):
 
 
 ACTIONS = {
-    "scan": lambda a: [script("fx-scanner/scan.py"), "--write"] + (["--symbols", a["symbols"]] if a.get("symbols") else []) + (["--setup", a["setup"]] if a.get("setup") in ("break", "sweep", "both") else []),
+    "scan": lambda a: [script("fx-scanner/scan.py"), "--write"] + (["--symbols", a["symbols"]] if a.get("symbols") else []) + (["--setup", a["setup"]] if a.get("setup") in ("smc", "break", "sweep", "both", "all") else []),
     "calendar": lambda a: [script("fx-calendar/events.py"), "fetch"],
     "plan_check": lambda a: [script("fx-entry-exit/plan.py"), "check", a["symbol"]],
     "replay": lambda a: [script("fx-timemachine/replay.py"), "run", "--write"],
@@ -282,7 +282,7 @@ ACTIONS = {
     "sync": lambda a: [script("fx-broker/ticket.py"), "sync"],
     "show": lambda a: [script("fx-broker/ticket.py"), "show"],
     # TradingView chart: read it, plan from it, draw the plan on it (never orders)
-    "tv_scan": lambda a: [script("fx-scanner/scan.py"), "--source", "tradingview", "--setup", "both", "--range", "all", "--write",
+    "tv_scan": lambda a: [script("fx-scanner/scan.py"), "--source", "tradingview", "--setup", "smc", "--range", "all", "--write",
                           "--symbols", a["symbol"]],
     "tv_plan": lambda a: [script("fx-entry-exit/plan.py"), "make", a["symbol"], "--source", "tradingview"]
                          + (["--range", a["range"]] if a.get("range") else []) + ["--write"],
@@ -375,10 +375,10 @@ def demo_setup(base):
 def demo_loop():
     py = sys.executable
     steps = [
-        ([script("fx-scanner/scan.py"), "--offline", "--setup", "both", "--write"], 2.0),
+        ([script("fx-scanner/scan.py"), "--offline", "--setup", "all", "--write"], 2.0),
         ([script("fx-calendar/events.py"), "upcoming", "--hours", "36"], 1.5),
-        ([script("fx-entry-exit/plan.py"), "check", "XAUUSD", "--offline"], 1.2),
-        ([script("fx-entry-exit/plan.py"), "make", "XAUUSD", "--offline", "--write"], 1.5),
+        ([script("fx-entry-exit/plan.py"), "check", "XAUUSD", "--setup", "break", "--offline"], 1.2),
+        ([script("fx-entry-exit/plan.py"), "make", "XAUUSD", "--setup", "break", "--offline", "--write"], 1.5),
         ([script("fx-entry-exit/plan.py"), "draw"], 1.0),
         ([script("fx-timemachine/replay.py"), "run", "--offline", "--runs", "10000", "--write"], 1.5),
         ([script("fx-risk/size.py"), "--write"], 1.2),

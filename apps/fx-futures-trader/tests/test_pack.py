@@ -165,10 +165,10 @@ class TestSetups(Base):
         bars = self.gold_bars()
         spec = I.get("XAUUSD")
         at = lambda h, m: tz.epoch(tz.to_utc(dt.datetime(2026, 10, 23, h, m), "Europe/London"))
-        self.assertEqual(S.evaluate(bars, spec, "london", now=at(7, 30))["state"], "waiting_for_range")
-        self.assertEqual(S.evaluate(bars, spec, "london", now=at(8, 20))["state"], "forming")
-        self.assertEqual(S.evaluate(bars, spec, "london", now=at(8, 37))["state"], "waiting")
-        self.assertEqual(S.evaluate(bars, spec, "london", now=at(8, 40))["state"], "triggered")
+        self.assertEqual(S.evaluate(bars, spec, "london", setup="break", now=at(7, 30))["state"], "waiting_for_range")
+        self.assertEqual(S.evaluate(bars, spec, "london", setup="break", now=at(8, 20))["state"], "forming")
+        self.assertEqual(S.evaluate(bars, spec, "london", setup="break", now=at(8, 37))["state"], "waiting")
+        self.assertEqual(S.evaluate(bars, spec, "london", setup="break", now=at(8, 40))["state"], "triggered")
 
     def test_sweep(self):
         bars = self.gold_bars(after=[(2648, 2649, 2644.5, 2648.6), (2648.6, 2650, 2648, 2649.5)])
@@ -179,16 +179,62 @@ class TestSetups(Base):
         br = S.evaluate(bars, spec, "london", setup="break", now=now)
         self.assertNotEqual(br.get("side"), "long")
 
+    SMC_LONG = [(2649.5, 2650, 2645, 2646), (2646, 2647, 2644, 2646.5), (2646.5, 2648, 2646, 2647.8),
+                (2647.8, 2654, 2647.5, 2653.8), (2653.8, 2656, 2652, 2655.5), (2655.5, 2656, 2651, 2652)]
+
+    def test_smc_sweep_shift_gap_fill(self):
+        bars = self.gold_bars(after=self.SMC_LONG)
+        spec = I.get("XAUUSD")
+        at = lambda h, m: tz.epoch(tz.to_utc(dt.datetime(2026, 10, 23, h, m), "Europe/London"))
+        ev = S.evaluate(bars, spec, "london", setup="smc", now=at(9, 0))
+        self.assertEqual((ev["state"], ev["side"]), ("triggered", "long"))
+        self.assertEqual((ev["extreme"], ev["mss_level"], ev["fvg_low"], ev["fvg_high"], ev["entry"]),
+                         (2644, 2651.9, 2648, 2652, 2652))
+        self.assertEqual(tz.to_local(tz.from_epoch(ev["trigger_close_t"]), "Europe/London").strftime("%H:%M"), "09:00")
+        self.assertEqual(S.evaluate(bars, spec, "london", setup="smc", now=at(8, 40))["smc_stage"]["long"], "swept")
+        self.assertIn("retrace into 2648-2652", S.evaluate(bars, spec, "london", setup="smc", now=at(8, 55))["note"])
+
+    def test_smc_short_is_the_mirror(self):
+        mirror = [(5300 - o, 5300 - l, 5300 - h, 5300 - c) for o, h, l, c in self.SMC_LONG]
+        bars = SY.series("Europe/London", dt.date(2026, 8, 3), 60, "00:00", "21:00", 2600.0, 0.8, seed=3)
+        bars = SY.shape_day(bars, "Europe/London", GOLD_DAY, "08:00", "08:30", 2650.0, 3.0, mirror)
+        bars = [(t, o, h, l, c, v) if not (at8 <= t < at8 + 1800) else (t, 5300 - o, 5300 - l, 5300 - h, 5300 - c, v)
+                for t, o, h, l, c, v in bars for at8 in [tz.epoch(tz.to_utc(dt.datetime(2026, 10, 23, 8, 0), "Europe/London"))]]
+        now = tz.epoch(tz.to_utc(dt.datetime(2026, 10, 23, 9, 0), "Europe/London"))
+        ev = S.evaluate(bars, I.get("XAUUSD"), "london", setup="smc", now=now)
+        self.assertEqual((ev["state"], ev["side"], ev["extreme"], ev["fvg_low"], ev["fvg_high"], ev["entry"]),
+                         ("triggered", "short", 2656, 2648, 2652, 2648))
+
+    def test_smc_lower_low_cancels_the_gap(self):
+        after = self.SMC_LONG[:5] + [(2655.5, 2656, 2643, 2644)]   # runs through the gap and the sweep low
+        bars = self.gold_bars(after=after)
+        now = tz.epoch(tz.to_utc(dt.datetime(2026, 10, 23, 9, 0), "Europe/London"))
+        ev = S.evaluate(bars, I.get("XAUUSD"), "london", setup="smc", direction="long", now=now)
+        self.assertEqual((ev["state"], ev["entry"]), ("triggered", 2652))   # filled, then the bar ran the stop
+        pl = P.build(ev, I.get("XAUUSD"), stop="extreme")
+        self.assertEqual((pl["entry"], pl["stop"], [t["price"] for t in pl["targets"]]), (2652, 2644, [2660, 2668, 2676]))
+
+    def test_smc_is_the_default_in_the_tools(self):
+        self.gold_bars(after=self.SMC_LONG)
+        rc, out = run(scan.main, ["--symbols", "XAUUSD", "--range", "london", "--offline", "--now", "2026-10-23 13:32"])
+        self.assertIn("smc", out)
+        self.assertIn("gap 2648.00-2652.00, sweep 2644.00", out)
+        rc, out = run(planc.main, ["make", "XAUUSD", "--range", "london", "--offline", "--now", "2026-10-23 13:32", "--write"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("structure shift past 2651.90", out)
+        pl = store.read_json(store.path("plan.json"))
+        self.assertEqual((pl["rule"]["setup"], pl["rule"]["stop"], pl["stop"]), ("smc", "extreme", 2644))
+
     def test_es_orb_and_flat_by(self):
         bars = self.es_bars()
         now = tz.epoch(tz.to_utc(dt.datetime(2026, 10, 21, 9, 52), "America/New_York"))
-        ev = S.evaluate(bars, ES, "orb", now=now)
+        ev = S.evaluate(bars, ES, "orb", setup="break", now=now)
         self.assertEqual((ev["state"], ev["side"], ev["entry"]), ("triggered", "long", 5905.5))
         self.assertEqual(tz.to_local(tz.from_epoch(ev["window"]["flat_by"]), "America/New_York").strftime("%H:%M"), "15:55")
 
     def test_scanner_cli(self):
         self.gold_bars()
-        rc, out = run(scan.main, ["--symbols", "XAUUSD", "--offline", "--now", "2026-10-23 13:12", "--write"])
+        rc, out = run(scan.main, ["--symbols", "XAUUSD", "--setup", "break", "--offline", "--now", "2026-10-23 13:12", "--write"])
         self.assertEqual(rc, 0)
         self.assertIn("triggered", out)
         self.assertIn("LONG at 08:40 LDN (13:10 IST)", out)
@@ -200,7 +246,7 @@ class TestSetups(Base):
 class TestPlanAndWalk(Base):
     def test_plan_targets_and_rounding(self):
         self.gold_bars()
-        rc, out = run(planc.main, ["make", "XAUUSD", "--offline", "--now", "2026-10-23 13:12", "--write"])
+        rc, out = run(planc.main, ["make", "XAUUSD", "--setup", "break", "--offline", "--now", "2026-10-23 13:12", "--write"])
         self.assertEqual(rc, 0, out)
         pl = store.read_json(store.path("plan.json"))
         self.assertEqual((pl["entry"], pl["stop"]), (2654.2, 2650.0))
@@ -242,7 +288,7 @@ class TestPlanAndWalk(Base):
 class TestReplay(Base):
     def test_seeded_and_reasonable(self):
         self.gold_bars()
-        run(planc.main, ["make", "XAUUSD", "--offline", "--now", "2026-10-23 13:12", "--write"])
+        run(planc.main, ["make", "XAUUSD", "--setup", "break", "--offline", "--now", "2026-10-23 13:12", "--write"])
         rc, out1 = run(replay.main, ["run", "--runs", "2000", "--seed", "19", "--offline", "--write"])
         self.assertEqual(rc, 0, out1)
         r1 = store.read_json(store.path("replay.json"))
@@ -257,7 +303,7 @@ class TestReplay(Base):
 
 def _plan_gold(self):
     self.gold_bars()
-    run(planc.main, ["make", "XAUUSD", "--offline", "--now", "2026-10-23 13:12", "--write"])
+    run(planc.main, ["make", "XAUUSD", "--setup", "break", "--offline", "--now", "2026-10-23 13:12", "--write"])
 
 
 class TestSizing(Base):
@@ -355,7 +401,7 @@ class TestRiskGate(Base):
 
     def test_paper_mode_needs_sim_account(self):
         self.es_bars()
-        run(planc.main, ["make", "ES", "--offline", "--now", "2026-10-21 19:22", "--write"])
+        run(planc.main, ["make", "ES", "--setup", "break", "--offline", "--now", "2026-10-21 19:22", "--write"])
         self.save_cfg(broker="ninjatrader", brokers={"ninjatrader": {"account": "Live1234"}},
                       account={"risk_per_trade_money": 300}, limits={"min_rr": 1.0})
         run(size.main, ["--write", "--now", "2026-10-21 19:22"])
@@ -444,7 +490,7 @@ class TestBroker(Base):
 
     def test_ninjatrader_protect_flow(self):
         self.es_bars()
-        run(planc.main, ["make", "ES", "--offline", "--now", "2026-10-21 19:22", "--write"])
+        run(planc.main, ["make", "ES", "--setup", "break", "--offline", "--now", "2026-10-21 19:22", "--write"])
         self.save_cfg(broker="ninjatrader", account={"risk_per_trade_money": 900},
                       limits={"min_rr": 1.0, "max_risk_pct": 10, "daily_loss_limit_pct": 20})
         run(size.main, ["--write", "--now", "2026-10-21 19:22"])

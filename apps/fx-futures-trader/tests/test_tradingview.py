@@ -96,7 +96,7 @@ class TestTradingView(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("LONG at 09:35 NY (20:05 IST), close 3957.07", out)
         self.assertIn("3897.11-3950.73", out)
-        rc, out = run(planc.main, ["make", "XAUUSD", "--range", "ny", "--source", "cache", "--now", "2026-11-02 20:08", "--write"])
+        rc, out = run(planc.main, ["make", "XAUUSD", "--setup", "break", "--range", "ny", "--source", "cache", "--now", "2026-11-02 20:08", "--write"])
         self.assertEqual(rc, 0, out)
         pl = store.read_json(store.path("plan.json"))
         self.assertEqual((pl["entry"], pl["stop"]), (3957.07, 3923.92))

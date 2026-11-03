@@ -251,6 +251,12 @@ def same_symbol(state, wanted):
     return w in got or any(g.endswith(":" + w) or w.endswith(":" + g) for g in got if g)
 
 
+def _step(bars):
+    """The most common gap between bars, in seconds (None if too few)."""
+    gaps = [b[0] - a[0] for a, b in zip(bars, bars[1:])]
+    return max(set(gaps), key=gaps.count) if gaps else None
+
+
 def resolution(tf_min):
     if tf_min not in RES:
         raise TVError("no TradingView resolution for %s-minute bars" % tf_min)
@@ -275,7 +281,15 @@ def fetch(spec, tf_min=5, config=None):
             if switched:
                 ch.set_chart(sym if not same_symbol(before, sym) else None, res if str(before["resolution"]) != res else None)
                 ch.wait_ready(sym, res)
-            return ch.bars()
+            # right after a switch the chart can still hold the old timeframe's bars
+            deadline = time.time() + 10
+            while True:
+                bars = ch.bars()
+                if _step(bars) == tf_min * 60:
+                    return bars
+                if time.time() > deadline:
+                    raise TVError("the chart's bars are %ss apart, not %s-minute bars" % (_step(bars), tf_min))
+                time.sleep(0.5)
         finally:
             if switched:
                 ch.set_chart(before.get("pro_name") or before["symbol"], before["resolution"])

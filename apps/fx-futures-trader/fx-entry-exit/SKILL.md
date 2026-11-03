@@ -10,7 +10,7 @@ description: >-
   discretionary trade from your own entry and stop. Use when the user says
   "is it time to get in", "watch gold for the breakout", "where's my stop",
   "plan the trade", "set targets", "I want to buy here with a stop at X".
-argument-hint: "SYMBOL [--setup break|sweep] [--stop METHOD] [--targets 1,2,3]"
+argument-hint: "SYMBOL [--setup smc|break|sweep] [--stop METHOD] [--targets 1,2,3]"
 ---
 
 # fx-entry-exit
@@ -39,7 +39,7 @@ not remove old ones). It only draws; it never places an order.
 | --- | --- |
 | `range_mid` (default) | the middle of the range |
 | `range_far` | the other side of the range |
-| `extreme[:N]` | the trigger bar's low (long) / high (short), plus N ticks. Natural stop for a sweep |
+| `extreme[:N]` | the sweep's low (long) / high (short), plus N ticks: the trigger bar for `sweep`, the lowest low of the leg for `smc`. Natural stop for both, and the default for `smc` (others default to `range_mid`) |
 | `atr:K` | K x the bar ATR(14) from entry |
 | `ticks:N` | N ticks from entry |
 | `price:P` | an exact price |

@@ -22,7 +22,7 @@ def scan_one(spec, args, config, now_t):
     if not data:
         return [{"symbol": spec["symbol"], "state": "no_data", "source": src}]
     rows = []
-    setups = S.SETUPS if args.setup == "both" else (args.setup,)
+    setups = {"both": ("break", "sweep"), "all": S.SETUPS}.get(args.setup, (args.setup,))
     ranges = [args.range] if args.range else [spec.get("default_range")]
     if args.range == "all":
         ranges = list(spec.get("ranges", {}))
@@ -56,6 +56,8 @@ def fmt_row(ev, spec, config):
         extra = "last %s, %s to high, %s to low" % (p(ev["last_close"]), p(ev["distance_to_high"]), p(ev["distance_to_low"]))
     elif ev.get("note"):
         extra = ev["note"]
+    if ev["state"] == "triggered" and ev.get("setup") == "smc":
+        extra += ", gap %s-%s, sweep %s" % (p(ev["fvg_low"]), p(ev["fvg_high"]), p(ev["extreme"]))
     return "%-14s %-6s %-6s %-11s %-25s %-6s %-5s %s" % (
         ev["symbol"], ev.get("range", "-"), ev.get("setup", "-"), ev["state"], rng, ratr, ev.get("trend", "-"), extra)
 
@@ -139,7 +141,7 @@ def main(argv=None):
     sc = sub.add_parser("scan")
     for p in (ap, sc):
         p.add_argument("--symbols")
-        p.add_argument("--setup", default="break", choices=["break", "sweep", "both"])
+        p.add_argument("--setup", default="smc", choices=list(S.SETUPS) + ["both", "all"])
         p.add_argument("--range", help="range name, or 'all'")
         p.add_argument("--direction", default="any", choices=["any", "long", "short"])
         p.add_argument("--tf", type=int, default=5)
