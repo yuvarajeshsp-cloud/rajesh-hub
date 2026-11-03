@@ -217,12 +217,32 @@ class Chart:
 
     # ---- drawing
 
+    def shape_ids(self):
+        return self.js("%s.getAllShapes().map(function(s){return s.id;})" % CHART) or []
+
+    def remove(self, ids):
+        """Remove these drawings (ids the pack made earlier); returns how many went."""
+        if not ids:
+            return 0
+        return self.js("(function(){var c=%s;var want=%s;var have=c.getAllShapes().map(function(s){return s.id;});"
+                       "var n=0;want.forEach(function(id){if(have.indexOf(id)>=0){c.removeEntity(id);n++;}});return n;})()"
+                       % (CHART, json.dumps([str(i) for i in ids])))
+
     def draw(self, shape, points, overrides=None, text=""):
+        """Create one drawing; returns its id (found by comparing the chart's shapes before and after)."""
         pts = json.dumps([{"time": int(t), "price": float(p)} for t, p in points])
         opts = json.dumps({"shape": shape, "overrides": overrides or {}, "text": text})
+        before = set(self.shape_ids())
         if len(points) == 1:
-            return self.js("(function(){var c=%s;var p=%s;return c.createShape(p[0], %s);})()" % (CHART, pts, opts))
-        return self.js("%s.createMultipointShape(%s, %s)" % (CHART, pts, opts))
+            self.js("(function(){var c=%s;var p=%s;c.createShape(p[0], %s);return null;})()" % (CHART, pts, opts))
+        else:
+            self.js("(function(){%s.createMultipointShape(%s, %s);return null;})()" % (CHART, pts, opts))
+        for _ in range(10):
+            new = [i for i in self.shape_ids() if i not in before]
+            if new:
+                return new[0]
+            time.sleep(0.1)
+        return None
 
 
 def same_symbol(state, wanted):
@@ -264,9 +284,11 @@ def fetch(spec, tf_min=5, config=None):
 PLAN_COLORS = {"range": "#2F75B5", "entry": "#9aa4b2", "stop": "#e5534b", "tp": "#2e9e6b"}
 
 
-def draw_plan(plan, spec, window, config=None, fmt=str):
+def draw_plan(plan, spec, window, config=None, fmt=str, replace_ids=None):
     """Draw the plan's range box, entry, stop and targets on the chart. Switches
-    the chart to the plan's symbol and leaves it there."""
+    the chart to the plan's symbol and leaves it there. `replace_ids` = the
+    drawings an earlier draw made (removed first; nothing else is touched).
+    Returns (new ids, how many old ones were removed)."""
     config = config or {}
     sym = spec.get("tradingview")
     if not sym:
@@ -277,6 +299,7 @@ def draw_plan(plan, spec, window, config=None, fmt=str):
         if not same_symbol(st, sym):
             ch.set_chart(sym, None)
             ch.wait_ready(sym, st["resolution"])
+        removed = ch.remove(replace_ids or [])
         t0 = int(time_of(plan["signal_t"]))
         r = plan.get("range") or {}
         if r.get("high") is not None and r.get("low") is not None:
@@ -293,7 +316,7 @@ def draw_plan(plan, spec, window, config=None, fmt=str):
             made.append(ch.draw("horizontal_line", [(t0, t["price"])],
                                 {"linecolor": PLAN_COLORS["tp"], "linewidth": 1, "showLabel": True,
                                  "text": "TP%d %s (%gR)" % (i, fmt(t["price"]), t["r"])}))
-    return made
+    return [m for m in made if m], removed
 
 
 def time_of(iso_text):

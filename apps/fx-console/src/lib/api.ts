@@ -56,6 +56,19 @@ export interface ScanRow {
   source?: string; note?: string; tz?: string; until?: number; last_close?: number
 }
 
+// The TradingView chart as the server's watcher last read it (read only).
+export type Bar = [number, number, number, number, number, number]   // t (bar start, UTC s), o, h, l, c, v
+export interface TVOverlay {
+  side: "long" | "short"; entry: number; stop: number; targets: number[]; signal_t: number; setup: string | null
+  range: { name: string; high: number; low: number; start: number; end: number } | null
+}
+export interface TVSnap {
+  connected: boolean; error: string | null; checked: number | null; port?: number
+  symbol?: string; resolution?: string; instrument?: string | null; bars_loaded?: number
+  bars?: Bar[]; last?: number | null; last_t?: number | null; decimals?: number; tz?: string | null
+  overlay?: TVOverlay | null
+}
+
 export interface ConsoleState {
   now: string; demo: boolean; trader_dir: string
   config: { ccy: string; balance: number; paper: boolean; broker: string; display_tz: string; risk_pct: number | null
@@ -79,11 +92,12 @@ const MAX_LINES = 800
 // capture of the server's event stream) instead of connecting to a server.
 export const REPLAY = import.meta.env.MODE === "replay"
 
-interface Frame { at: number; event: "backlog" | "activity" | "state"; data: unknown }
+interface Frame { at: number; event: "backlog" | "activity" | "state" | "tv"; data: unknown }
 interface Recording { recorded_wall: number; seconds: number; frames: Frame[] }
 
 function playRecording(
   setState: (s: ConsoleState) => void,
+  setTv: (t: TVSnap) => void,
   setLines: (f: (prev: Activity[]) => Activity[]) => void,
   setLive: (l: "connecting" | "live" | "offline" | "replay") => void,
 ) {
@@ -114,7 +128,8 @@ function playRecording(
                 const next = prev.concat(add)
                 return next.length > MAX_LINES ? next.slice(next.length - MAX_LINES) : next
               })
-            } else setState(shiftState(f.data as ConsoleState, d))
+            } else if (f.event === "tv") setTv({ ...(f.data as TVSnap), checked: Date.now() / 1000 })
+            else setState(shiftState(f.data as ConsoleState, d))
           }, f.at * 1000))
         }
         timers.push(window.setTimeout(loop, (rec.seconds + 1.5) * 1000))
@@ -127,12 +142,13 @@ function playRecording(
 
 export function useConsole() {
   const [state, setState] = useState<ConsoleState | null>(null)
+  const [tv, setTv] = useState<TVSnap | null>(null)
   const [lines, setLines] = useState<Activity[]>([])
   const [live, setLive] = useState<"connecting" | "live" | "offline" | "replay">("connecting")
   const retry = useRef(0)
 
   useEffect(() => {
-    if (REPLAY) return playRecording(setState, setLines, setLive)
+    if (REPLAY) return playRecording(setState, setTv, setLines, setLive)
     let es: EventSource | null = null
     let timer: number | undefined
     let closed = false
@@ -150,6 +166,7 @@ export function useConsole() {
         })
       })
       es.addEventListener("state", (e) => setState(JSON.parse((e as MessageEvent).data)))
+      es.addEventListener("tv", (e) => setTv(JSON.parse((e as MessageEvent).data)))
       es.onerror = () => {
         setLive("offline")
         es?.close()
@@ -163,7 +180,7 @@ export function useConsole() {
     return () => { closed = true; es?.close(); window.clearTimeout(timer) }
   }, [])
 
-  return { state, lines, live }
+  return { state, tv, lines, live }
 }
 
 export async function runAction(action: string, args: Record<string, string> = {}) {

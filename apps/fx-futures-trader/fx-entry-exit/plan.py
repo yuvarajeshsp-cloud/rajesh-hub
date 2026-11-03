@@ -153,11 +153,18 @@ def cmd_draw(args):
     spec = I.get(pl["symbol"])
     day = _dt.date.fromisoformat(pl["range"]["day"])
     w = S.window(spec, pl["range"]["name"], day)
+    mine = store.read_json(store.path("state", "drawings.json"), {})
+    key = spec["tradingview"]
     try:
-        ids = tradingview.draw_plan(pl, spec, w, config, fmt=lambda x: I.fmt_price(x, spec))
+        ids, removed = tradingview.draw_plan(pl, spec, w, config, fmt=lambda x: I.fmt_price(x, spec),
+                                             replace_ids=[] if args.keep else mine.get(key, []))
     except tradingview.TVError as e:
         print("NOT DRAWN:", e)
         return 2
+    mine[key] = ids if args.keep is False else mine.get(key, []) + ids
+    store.write_json(store.path("state", "drawings.json"), mine)
+    if removed:
+        print("removed the %d drawings from the last plan on %s" % (removed, key))
     print("drew %d shapes for %s %s on %s: range, entry %s, stop %s, %s" % (
         len(ids), pl["side"].upper(), pl["symbol"], spec["tradingview"], I.fmt_price(pl["entry"], spec),
         I.fmt_price(pl["stop"], spec), ", ".join("TP%d %s" % (i, I.fmt_price(t["price"], spec)) for i, t in enumerate(pl["targets"], 1))))
@@ -206,6 +213,7 @@ def main(argv=None):
     planargs(m)
     dr = sub.add_parser("draw")
     dr.add_argument("--plan")
+    dr.add_argument("--keep", action="store_true", help="keep the previous plan's drawings instead of replacing them")
     args = ap.parse_args(argv)
     return {"check": cmd_check, "watch": cmd_watch, "make": cmd_make, "manual": cmd_manual, "draw": cmd_draw}[args.cmd](args)
 

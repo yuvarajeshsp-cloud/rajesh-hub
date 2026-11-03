@@ -16,6 +16,33 @@ stage by stage, as it happens.
 - **Scanner** results and **News ahead** with live countdowns.
 - Clocks for IST, London and New York.
 
+## TradingView chart
+
+The console watches your TradingView Desktop chart (read only, every 2 seconds)
+through its remote-debugging port and shows it in the **TradingView chart**
+panel: connection status, symbol and timeframe, the last price, and the last
+144 candles with the current plan drawn over them (range box, entry, stop,
+targets; targets beyond the visible prices are listed at the edge).
+
+Start TradingView with the port on, then open a chart:
+
+```bash
+open -a TradingView --args --remote-debugging-port=9222      # Mac
+TradingView.exe --remote-debugging-port=9222                  # Windows
+```
+
+The panel's buttons run the skills against that chart:
+
+| Button | Runs |
+| --- | --- |
+| Scan this chart | `scan.py --source tradingview --symbols <chart's instrument> --range all --setup both --write` |
+| Plan from chart | `plan.py make <instrument> --source tradingview --write` |
+| Draw plan on chart | `plan.py draw`: replaces the pack's previous plan drawings, never yours |
+
+A different port goes in `trader/config.json` as `"tradingview": {"port": 9333}`.
+The panel finds the pack instrument by each instrument's `tradingview` symbol
+(`OANDA:XAUUSD`, `CME_MINI:ES1!`, ...). Nothing here places an order.
+
 ## Run it
 
 ```bash
@@ -23,7 +50,7 @@ cd apps/fx-console
 npm run build                       # once, and after UI changes
 python3 server.py                   # watches ./trader; open http://127.0.0.1:8765
 python3 server.py --trader-dir "D:\trading\trader"
-python3 server.py --demo            # self-running pipeline on synthetic data
+python3 server.py --demo            # self-running pipeline on synthetic data, with a stand-in TradingView chart
 ```
 
 Run the server from the folder where you run the skills (or pass

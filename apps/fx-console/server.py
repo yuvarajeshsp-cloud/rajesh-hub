@@ -11,8 +11,14 @@ Endpoints
   GET  /api/state    everything the UI shows, from the trader/ files
   GET  /api/events   Server-Sent Events: live activity lines + state changes
   POST /api/run      start a read-only stage (scan, calendar, replay, risk
-                     check, sync). The console can NEVER approve, send or
-                     flatten an order: that stays in the chat, behind your yes.
+                     check, sync), or work with the TradingView chart (scan
+                     it, plan from it, draw the plan on it). The console can
+                     NEVER approve, send or flatten an order: that stays in
+                     the chat, behind your yes.
+
+The TradingView chart (TradingView Desktop started with
+--remote-debugging-port=9222) is read every 2 seconds and streamed as `tv`
+events; see README.
 """
 
 import argparse
@@ -33,7 +39,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PACK = os.environ.get("FX_PACK_DIR") or os.path.join(os.path.dirname(HERE), "fx-futures-trader")
 sys.path.insert(0, os.path.join(PACK, "fx-core"))
 
-from fxcore import activity, events as E, ledger as L, orders as O, store  # noqa: E402
+from fxcore import activity, events as E, instruments as I, ledger as L, orders as O, setups as S, store  # noqa: E402
+from fxcore import tradingview as TV  # noqa: E402
 
 DIST = os.path.join(HERE, "dist")
 WATCH = ["config.json", "scan.json", "events.json", "events.manual.json", "plan.json", "replay.json", "orders.json",
@@ -179,6 +186,86 @@ def state_fingerprint():
     return tuple(out)
 
 
+# ---------------------------------------------------------------- TradingView chart (read only)
+
+class TVWatch:
+    """Reads the TradingView chart every `every` seconds: symbol, timeframe and
+    the last bars. Never switches or draws; the buttons do that, on request."""
+
+    BARS = 144
+
+    def __init__(self, every=2.0):
+        self.every = every
+        self.lock = threading.Lock()
+        self.snap = {"connected": False, "error": "not checked yet", "checked": None}
+        self.version = 0
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        last_key = None
+        while True:
+            snap = self._read()
+            key = (snap.get("connected"), snap.get("symbol"), snap.get("resolution"), snap.get("error"),
+                   tuple(snap["bars"][-1]) if snap.get("bars") else None)
+            with self.lock:
+                self.snap = snap
+                if key != last_key:
+                    self.version += 1
+                    last_key = key
+            time.sleep(self.every)
+
+    def _read(self):
+        cfg = store.load_config()
+        port = (cfg.get("tradingview") or {}).get("port")
+        snap = {"checked": time.time(), "port": port or 9222}
+        try:
+            with TV.Chart(port=port, timeout=5) as ch:
+                st = ch.state()
+                bars = ch.bars()
+        except (TV.TVError, OSError, ValueError) as e:
+            snap.update(connected=False, error=str(e))
+            return snap
+        specs = I.load_all()
+        inst = next((k for k, v in specs.items() if v.get("tradingview") and TV.same_symbol(st, v["tradingview"])), None)
+        snap.update(connected=True, error=None, symbol=st.get("pro_name") or st.get("symbol"), resolution=str(st.get("resolution")),
+                    instrument=inst, bars_loaded=len(bars), bars=[list(b) for b in bars[-self.BARS:]],
+                    last=bars[-1][4] if bars else None, last_t=bars[-1][0] if bars else None,
+                    decimals=I.tick_decimals(specs[inst]) if inst else 2, tz=None)
+        if inst:
+            spec = specs[inst]
+            name = spec.get("default_range")
+            snap["tz"] = spec["ranges"][name]["tz"] if name else None
+        return snap
+
+    def snapshot(self):
+        with self.lock:
+            snap = dict(self.snap)
+            v = self.version
+        snap["overlay"] = plan_overlay(snap.get("instrument"))
+        return snap, v
+
+
+def plan_overlay(instrument):
+    """The current plan's levels, for drawing over the chart, when it is for this instrument."""
+    pl = _read("plan.json")
+    if not pl or not instrument or pl.get("symbol") != instrument:
+        return None
+    out = {"side": pl["side"], "entry": pl["entry"], "stop": pl["stop"], "targets": [t["price"] for t in pl["targets"]],
+           "signal_t": int(store.parse_iso(pl["signal_t"]).timestamp()), "setup": (pl.get("rule") or {}).get("setup"),
+           "range": None}
+    r = pl.get("range") or {}
+    if r.get("high") is not None and r.get("low") is not None:
+        try:
+            w = S.window(I.get(instrument), r["name"], _dt.date.fromisoformat(r["day"]))
+            out["range"] = {"name": r["name"], "high": r["high"], "low": r["low"], "start": w["start"], "end": w["end"]}
+        except (KeyError, ValueError):
+            pass
+    return out
+
+
+TVWATCH = {"w": None}
+
+
 # ---------------------------------------------------------------- runs (read-only stages only)
 
 def script(rel):
@@ -194,12 +281,25 @@ ACTIONS = {
     "check": lambda a: [script("fx-risk/check.py")],
     "sync": lambda a: [script("fx-broker/ticket.py"), "sync"],
     "show": lambda a: [script("fx-broker/ticket.py"), "show"],
+    # TradingView chart: read it, plan from it, draw the plan on it (never orders)
+    "tv_scan": lambda a: [script("fx-scanner/scan.py"), "--source", "tradingview", "--setup", "both", "--range", "all", "--write",
+                          "--symbols", a["symbol"]],
+    "tv_plan": lambda a: [script("fx-entry-exit/plan.py"), "make", a["symbol"], "--source", "tradingview"]
+                         + (["--range", a["range"]] if a.get("range") else []) + ["--write"],
+    "tv_draw": lambda a: [script("fx-entry-exit/plan.py"), "draw"],
 }
 
 
 def start_action(name, args):
     if name not in ACTIONS:
         raise ValueError("unknown action")
+    if name in ("tv_scan", "tv_plan") and not args.get("symbol"):
+        snap, _ = TVWATCH["w"].snapshot() if TVWATCH["w"] else ({}, 0)
+        if not snap.get("instrument"):
+            raise ValueError("the TradingView chart is not on an instrument this pack knows")
+        args = dict(args, symbol=snap["instrument"])
+    if args.get("range") and not SYMBOL_RE.match(str(args["range"])):
+        raise ValueError("bad range")
     for k in ("symbol", "symbols"):
         if k in args:
             vals = str(args[k]).split(",")
@@ -210,8 +310,11 @@ def start_action(name, args):
     argv = [sys.executable] + ACTIONS[name](args)
     if DEMO["on"] and name in ("scan", "plan_check", "replay"):
         argv.append("--offline")
+    env_extra = {"FX_OFFLINE": ""} if name.startswith("tv_") else {}
     env = dict(os.environ)
     env["FX_TRADER_DIR"] = store.trader_dir()
+    for k, v in env_extra.items():
+        env.pop(k, None) if v == "" else env.__setitem__(k, v)
     subprocess.Popen(argv, env=env, cwd=os.path.dirname(store.trader_dir()), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return argv[1:]
 
@@ -233,6 +336,11 @@ def demo_setup(base):
     store.write_json(store.path("config.json"), cfg)
     day = _dt.date(2026, 10, 23)
     gold = SY.series("Europe/London", _dt.date(2026, 8, 3), 60, "00:00", "21:00", 2600.0, 0.8, seed=3)
+    # Lift the random walk so it arrives at the shaped range smoothly (no jump on the chart).
+    r0 = SY.at(day, "08:00", "Europe/London")
+    pre = [b for b in gold if b[0] < r0]
+    lift = 2650.0 - pre[-1][4] if pre else 0.0
+    gold = [(t, o + lift, h + lift, l + lift, c + lift, v) if t < r0 else (t, o, h, l, c, v) for t, o, h, l, c, v in gold]
     gold = SY.shape_day(gold, "Europe/London", day, "08:00", "08:30", 2650.0, 3.0,
                         [(2650, 2652, 2649, 2651.5), (2651.5, 2655, 2651, 2654.2), (2654.2, 2657, 2653.8, 2656.5)])
     B.save_cache("XAUUSD", 5, gold)
@@ -248,6 +356,14 @@ def demo_setup(base):
         {"title": "ECB President Lagarde Speaks", "country": "EUR", "t": "2026-10-24T09:00:00Z", "impact": "Medium", "forecast": "", "previous": ""},
     ])
     store.write_json(store.path("events.manual.json"), [{"title": "RBI policy (demo)", "country": "INR", "t": "2026-10-24T04:30:00Z", "impact": "High"}])
+    # A stand-in TradingView chart on the demo's gold bars, up to the demo clock.
+    from _faketv import FakeTV
+    upto = int(store.now_utc(None, cfg.get("display_tz") or "UTC").timestamp())
+    fake = FakeTV({("OANDA:XAUUSD", "5"): [list(b) for b in gold if b[0] + 300 <= upto][-400:]})
+    fake.resolution = "5"
+    cfg["tradingview"]["port"] = fake.port
+    store.write_json(store.path("config.json"), cfg)
+    DEMO["tv"] = fake
     t0 = store.parse_iso("2026-10-23T04:05:00Z")
     L.append({"kind": "sent", "order_id": "TDEMO0001", "symbol": "EURUSD", "side": "short", "qty": 0.3, "max_loss": 45,
               "order_kind": "open", "broker": "signals", "account_ccy": "USD"}, t0)
@@ -263,6 +379,7 @@ def demo_loop():
         ([script("fx-calendar/events.py"), "upcoming", "--hours", "36"], 1.5),
         ([script("fx-entry-exit/plan.py"), "check", "XAUUSD", "--offline"], 1.2),
         ([script("fx-entry-exit/plan.py"), "make", "XAUUSD", "--offline", "--write"], 1.5),
+        ([script("fx-entry-exit/plan.py"), "draw"], 1.0),
         ([script("fx-timemachine/replay.py"), "run", "--offline", "--runs", "10000", "--write"], 1.5),
         ([script("fx-risk/size.py"), "--write"], 1.2),
         ([script("fx-risk/check.py"), "--price", "2654.4"], 1.5),
@@ -335,6 +452,8 @@ class Handler(BaseHTTPRequestHandler):
                 ev["ui_stage"] = ui_stage(ev)
             send("backlog", evs)
             send("state", build_state())
+            tvsnap, tvv = TVWATCH["w"].snapshot()
+            send("tv", tvsnap)
             fp = state_fingerprint()
             last_ping = time.time()
             last_state = time.time()
@@ -347,9 +466,16 @@ class Handler(BaseHTTPRequestHandler):
                     send("activity", new)
                 nfp = state_fingerprint()
                 if nfp != fp or (new and any(e["kind"] in ("start", "end") for e in new)) or time.time() - last_state > 20:
+                    plan_changed = nfp != fp
                     fp = nfp
                     last_state = time.time()
                     send("state", build_state())
+                else:
+                    plan_changed = False
+                snap, v = TVWATCH["w"].snapshot()
+                if v != tvv or plan_changed:
+                    tvv = v
+                    send("tv", snap)
                 if time.time() - last_ping > 15:
                     self.wfile.write(b": ping\n\n")
                     self.wfile.flush()
@@ -393,6 +519,7 @@ def main(argv=None):
         threading.Thread(target=demo_loop, daemon=True).start()
     elif args.trader_dir:
         os.environ["FX_TRADER_DIR"] = os.path.abspath(args.trader_dir)
+    TVWATCH["w"] = TVWatch()
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     srv.daemon_threads = True
     print("Trading Console on http://127.0.0.1:%d  watching %s%s" % (args.port, store.trader_dir(), "  (DEMO)" if args.demo else ""), flush=True)

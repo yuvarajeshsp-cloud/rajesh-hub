@@ -6,6 +6,7 @@ import { REPLAY, clock, money, runAction, useConsole } from "./lib/api"
 import { Pipeline } from "./components/pipeline"
 import { Terminal } from "./components/terminal"
 import { NewsCard, OddsCard, PlanCard, RiskCard, ScanCard, TodayCard } from "./components/panels"
+import { TradingViewCard } from "./components/tradingview"
 
 const ZONES = [
   { tz: "Asia/Kolkata", label: "IST" },
@@ -37,7 +38,7 @@ function useServerClock(serverNow: string | undefined) {
 }
 
 export default function App() {
-  const { state, lines, live } = useConsole()
+  const { state, tv, lines, live } = useConsole()
   const { market, wall } = useServerClock(state?.now)
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -121,6 +122,10 @@ export default function App() {
                 {REPLAY ? "Buttons run stages on your PC's console; this page is a recording." : "Read-only runs. Orders are approved and sent only in the chat."}
               </span>
             </div>
+
+            <section aria-label="TradingView chart">
+              <TradingViewCard tv={tv} tz={state.config.display_tz} hasPlan={!!state.plan} replay={REPLAY} busy={busy} onRun={go} />
+            </section>
 
             <main className="grid gap-4 lg:grid-cols-12 [&>*]:min-w-0">
               <div className="lg:col-span-5 lg:row-span-2">
