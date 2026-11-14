@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./functions/*": "./functions/*",
-    "./netlify/*": "./netlify/*"
+    "./netlify/*": "./netlify/*",
+    "./cloudflare/*": "./cloudflare/*"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.112.4"

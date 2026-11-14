@@ -102,7 +102,7 @@ Readiness: **Ready** copy as-is · **Adapt** pull app-specific names into config
 | Code | Part | What it does | Runs on | Readiness | In hub | Source |
 |---|---|---|---|---|---|---|
 | HUB-OPS-01 | Capacitor app template | Android + iOS projects, icons/splash, app version injection. | App | Adapt | templates/app | `Shop-Manager & Microgreentracker · capacitor.config.ts` |
-| HUB-OPS-02 | Supabase keep-awake | Scheduled Netlify function that stops free-tier Supabase pausing. | App + web | Ready | supabase-kit/netlify | `Shop-Manager · netlify/functions/keep-supabase-awake` |
+| HUB-OPS-02 | Supabase keep-awake | Scheduled Netlify function or Cloudflare Worker cron that stops free-tier Supabase pausing. | App + web | Ready | supabase-kit/netlify, supabase-kit/cloudflare | `Shop-Manager · netlify/functions/keep-supabase-awake` |
 | HUB-OPS-03 | Edge function error helper | Turns generic non-2xx errors into the real message from the function. | App + web | Ready | supabase-kit | `Shop-Manager · lib/edge-function-error` |
 | HUB-OPS-04 | Playwright tests | Browser test setup for the app. | App | Adapt |  | `Microgreentracker · tests/` |
 
