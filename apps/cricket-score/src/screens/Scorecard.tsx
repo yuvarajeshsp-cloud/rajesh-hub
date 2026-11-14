@@ -62,7 +62,7 @@ export function Scorecard({ match, state, onOpenPlayer }: { match: Match; state:
                     {b.name}
                     {notOut.has(b.id) ? "*" : ""}
                   </button>
-                  <p className="text-xs text-muted-foreground">{b.out ?? (notOut.has(b.id) ? "not out" : "")}</p>
+                  <p className="text-xs text-muted-foreground">{b.out ?? (b.retired ? "retired not out" : notOut.has(b.id) ? "not out" : "")}</p>
                 </td>
                 <td className="px-1 text-right font-bold tabular-nums">{b.runs}</td>
                 <td className="px-1 text-right tabular-nums text-muted-foreground">{b.balls}</td>

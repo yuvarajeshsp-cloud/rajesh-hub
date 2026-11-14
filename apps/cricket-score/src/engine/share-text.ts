@@ -35,7 +35,8 @@ export function scorecardText(match: Match, st: MatchState): string {
   for (const inn of st.innings) {
     const ex = inn.extras.wd + inn.extras.nb + inn.extras.b + inn.extras.lb
     lines.push("", `*${inn.batting} ${inn.runs}/${inn.wickets}* (${oversText(inn.legalBalls)} ov)`)
-    for (const b of inn.batters) lines.push(`${b.name}${b.out ? "" : "*"} ${b.runs} (${b.balls})${b.out ? ` — ${b.out}` : ""}`)
+    for (const b of inn.batters)
+      lines.push(`${b.name}${b.out ? "" : "*"} ${b.runs} (${b.balls})${b.out ? ` — ${b.out}` : b.retired ? " — retired not out" : ""}`)
     lines.push(`Extras ${ex}`)
     lines.push("_Bowling_")
     for (const b of inn.bowlers) lines.push(`${b.name} ${oversText(b.balls)}-${b.maidens}-${b.runs}-${b.wickets}`)

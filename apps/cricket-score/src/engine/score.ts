@@ -10,6 +10,8 @@ export interface BatterLine {
   /** Dismissal text, e.g. "b Bumrah". Undefined while not out. */
   out?: string
   dismissal?: { kind: DismissalKind; bowler: string; fielder?: string }
+  /** Retired not out: off the field but can come back in this innings. */
+  retired?: boolean
 }
 
 export interface BowlerLine {
@@ -153,8 +155,23 @@ export function computeInnings(inn: Innings, match: Pick<Match, "overs" | "playe
   }
 
   for (const ev of inn.events) {
+    if (ev.type === "retire") {
+      const id = s.crease[ev.who === "striker" ? 0 : 1]
+      if (!id) continue
+      const line = batter(id)
+      if (ev.kind === "out") {
+        line.out = "retired out"
+        s.wickets++
+        s.fallOfWickets.push({ score: s.runs, wicket: s.wickets, batter: line.name, over: oversText(s.legalBalls) })
+      } else {
+        line.retired = true
+      }
+      s.crease = s.crease.map((n) => (n === id ? null : n)) as InningsState["crease"]
+      continue
+    }
     if (ev.type === "batter") {
-      batter(ev.id)
+      // A retired batter coming back carries on with the same runs and balls.
+      batter(ev.id).retired = false
       if (s.crease[0] === null) s.crease[0] = ev.id
       else if (s.crease[1] === null) s.crease[1] = ev.id
       continue

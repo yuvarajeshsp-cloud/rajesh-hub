@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { ArrowLeftRight, MoreHorizontal, Radio, Trophy, Undo2, Zap } from "lucide-react"
+import { ArrowLeftRight, LogOut, MoreHorizontal, Radio, Trophy, Undo2, Zap } from "lucide-react"
 import { Badge, Button, cn } from "@rajesh-hub/ui"
 import type { DismissalKind, Extra, InningsEvent, Match, Player } from "../engine/types"
 import { DISMISSALS, oversText, runRate, strikeRate, type MatchState } from "../engine/score"
@@ -32,6 +32,7 @@ export function Scoring(props: ScoringProps) {
   const [extra, setExtra] = useState<Extra | null>(null)
   const [wicketOpen, setWicketOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [retireOpen, setRetireOpen] = useState(false)
 
   const ball = (b: Ball) => {
     vibrate(b.wicket ? 40 : b.runs >= 4 ? 25 : 12)
@@ -232,22 +233,48 @@ export function Scoring(props: ScoringProps) {
           ball(b)
         }}
       />
-      <Sheet open={moreOpen} onOpenChange={setMoreOpen} title="More runs">
-        <div className="grid grid-cols-3 gap-2">
-          {[5, 7].map((r) => (
-            <PadButton
-              key={r}
-              onClick={() => {
-                setMoreOpen(false)
-                ball({ type: "ball", runs: r })
-              }}
-              sub="runs"
-            >
-              {r}
-            </PadButton>
-          ))}
+      <Sheet open={moreOpen} onOpenChange={setMoreOpen} title="More">
+        <div className="flex flex-col gap-4">
+          <div>
+            <SectionLabel>Runs</SectionLabel>
+            <div className="grid grid-cols-3 gap-2">
+              {[5, 7].map((r) => (
+                <PadButton
+                  key={r}
+                  onClick={() => {
+                    setMoreOpen(false)
+                    ball({ type: "ball", runs: r })
+                  }}
+                  sub="runs"
+                >
+                  {r}
+                </PadButton>
+              ))}
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            className="h-14 justify-start rounded-2xl text-base font-semibold"
+            onClick={() => {
+              setMoreOpen(false)
+              setRetireOpen(true)
+            }}
+          >
+            <LogOut /> Retire a batter
+          </Button>
         </div>
       </Sheet>
+      <RetireSheet
+        open={retireOpen}
+        striker={striker?.name ?? ""}
+        nonStriker={nonStriker?.name ?? ""}
+        onClose={() => setRetireOpen(false)}
+        onRetire={(who, kind) => {
+          setRetireOpen(false)
+          vibrate(25)
+          onEvent({ type: "retire", who, kind })
+        }}
+      />
       <PlayerSheet {...props} canUndo={hasHistory} />
     </div>
   )
@@ -384,6 +411,55 @@ function WicketSheet({
   )
 }
 
+function RetireSheet({
+  open,
+  striker,
+  nonStriker,
+  onClose,
+  onRetire,
+}: {
+  open: boolean
+  striker: string
+  nonStriker: string
+  onClose: () => void
+  onRetire: (who: "striker" | "non-striker", kind: "not-out" | "out") => void
+}) {
+  const [who, setWho] = useState<"striker" | "non-striker">("striker")
+  const [kind, setKind] = useState<"not-out" | "out">("not-out")
+  return (
+    <Sheet open={open} onOpenChange={(o) => !o && onClose()} title="Retire a batter" description="No ball is bowled. The next batter comes in at the same end.">
+      <div className="flex flex-col gap-5">
+        <div>
+          <SectionLabel>Who is retiring?</SectionLabel>
+          <Choice options={[{ value: "striker", label: `${striker} (on strike)` }, { value: "non-striker", label: nonStriker }]} value={who} onChange={setWho} />
+        </div>
+        <div className="flex flex-col gap-2">
+          <SectionLabel>Type</SectionLabel>
+          {(
+            [
+              { k: "not-out", title: "Retired not out", text: "Not a wicket. Can come back to bat later in this innings with the same score." },
+              { k: "out", title: "Retired out", text: "Counts as a wicket. Cannot bat again in this innings." },
+            ] as const
+          ).map((o) => (
+            <button
+              key={o.k}
+              type="button"
+              onClick={() => setKind(o.k)}
+              className={cn("rounded-2xl p-4 text-left ring-1", kind === o.k ? "bg-primary/15 ring-primary" : "bg-card ring-border")}
+            >
+              <span className="block font-semibold">{o.title}</span>
+              <span className="block text-sm text-muted-foreground">{o.text}</span>
+            </button>
+          ))}
+        </div>
+        <Button className="h-14 rounded-2xl text-base font-bold" onClick={() => onRetire(who, kind)}>
+          Retire {who === "striker" ? striker : nonStriker}
+        </Button>
+      </div>
+    </Sheet>
+  )
+}
+
 const needsKind = (k: DismissalKind) => k === "caught" || k === "run-out" || k === "stumped"
 
 /** Opens by itself whenever the innings needs a batter or a bowler before the next ball. */
@@ -401,19 +477,27 @@ function PlayerSheet({ match, state, players, onPlayer, onUndo, canUndo }: Scori
   else title = cur.overs.length === 0 ? "Opening bowler" : `Over ${Math.floor(cur.legalBalls / 6) + 1} — who bowls?`
 
   const squad = (match.squads[team] ?? []).map(resolve)
-  const batted = new Set(cur.batters.map((b) => b.id))
+  const retired = cur.batters.filter((b) => b.retired && !b.out)
+  const retiredIds = new Set(retired.map((b) => b.id))
+  const batted = new Set(cur.batters.filter((b) => !retiredIds.has(b.id)).map((b) => b.id))
   const atCrease = new Set(cur.crease.filter((x): x is string => x !== null))
   const sections = isBatter
-    ? [{ title: `${team} squad`, players: squad.filter((p) => !batted.has(p.id)) }]
+    ? [
+        { title: "Retired — can bat again", players: retired.map((b) => resolve(b.id)) },
+        { title: `${team} squad`, players: squad.filter((p) => !batted.has(p.id) && !retiredIds.has(p.id)) },
+      ]
     : [{ title: `${team} bowlers`, players: [...new Map([...cur.bowlers.map((b) => resolve(b.id)), ...squad].map((p) => [p.id, p])).values()] }]
 
   const disabledReason = (p: Player) => {
+    if (isBatter && atCrease.has(p.id)) return "Batting now"
     if (isBatter && batted.has(p.id)) return "Already batted"
     if (!isBatter && atCrease.has(p.id)) return "Batting now"
     if (!isBatter && p.id === cur.lastOverBowler) return "Bowled the last over"
     return undefined
   }
   const tagOf = (p: Player) => {
+    const r = retired.find((b) => b.id === p.id)
+    if (isBatter && r) return `Retired on ${r.runs} (${r.balls})`
     if (!isBatter) {
       const bl = cur.bowlers.find((b) => b.id === p.id)
       if (bl) return `${oversText(bl.balls)}-${bl.maidens}-${bl.runs}-${bl.wickets}`
@@ -441,7 +525,7 @@ function PlayerSheet({ match, state, players, onPlayer, onUndo, canUndo }: Scori
     <Sheet open={open} onOpenChange={() => {}} dismissible={false} title={title} description={`${team} · ${isBatter ? "batting" : "bowling"}`}>
       <div className="flex flex-col gap-4">
         <PlayerPicker
-          key={`${cur.needs}-${cur.batters.length}-${cur.overs.length}`}
+          key={`${cur.needs}-${cur.batters.length}-${cur.overs.length}-${cur.wickets}`}
           sections={sections}
           everyone={players}
           tagOf={tagOf}

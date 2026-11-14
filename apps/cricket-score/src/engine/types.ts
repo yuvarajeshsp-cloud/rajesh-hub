@@ -26,6 +26,11 @@ export type InningsEvent =
   | { type: "batter"; id: string }
   /** Scorer fixes who is on strike. */
   | { type: "swap" }
+  /**
+   * Batter leaves the crease without a ball being bowled. "not-out" is not a
+   * wicket and they can bat again later in the innings; "out" counts as a wicket.
+   */
+  | { type: "retire"; who: "striker" | "non-striker"; kind: "not-out" | "out" }
 
 export interface Innings {
   batting: string
