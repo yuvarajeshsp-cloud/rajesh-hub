@@ -1,5 +1,5 @@
 import type { Match, Player } from "./types"
-import { oversText, runRate, type MatchState } from "./score"
+import { oversText, runRate, type MatchState, type ScorecardData } from "./score"
 import { avg, bestBat, bestBowl, econ, sr, type CareerStats } from "./stats"
 
 /** Short live score for a WhatsApp message. */
@@ -29,10 +29,11 @@ export function liveScoreText(match: Match, st: MatchState, link?: string): stri
 }
 
 /** Full scorecard: both innings, top batters and bowlers. */
-export function scorecardText(match: Match, st: MatchState): string {
+export function scorecardText(card: ScorecardData): string {
+  const { match } = card
   const lines = [`🏏 *${match.teamA} vs ${match.teamB}* · ${match.overs} overs`]
-  if (st.result) lines.push(`🏆 *${st.result}*`)
-  for (const inn of st.innings) {
+  if (card.result) lines.push(`🏆 *${card.result}*`)
+  for (const inn of card.innings) {
     const ex = inn.extras.wd + inn.extras.nb + inn.extras.b + inn.extras.lb
     lines.push("", `*${inn.batting} ${inn.runs}/${inn.wickets}* (${oversText(inn.legalBalls)} ov)`)
     for (const b of inn.batters)

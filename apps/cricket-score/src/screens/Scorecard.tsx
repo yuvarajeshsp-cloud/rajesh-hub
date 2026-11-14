@@ -3,18 +3,18 @@ import { FileDown } from "lucide-react"
 import { toast } from "sonner"
 import { Button, cn, Tabs, TabsList, TabsTrigger } from "@rajesh-hub/ui"
 import { shareFile } from "@rajesh-hub/native"
-import type { Match } from "../engine/types"
-import { oversText, runRate, strikeRate, type MatchState } from "../engine/score"
+import { oversText, runRate, strikeRate, type ScorecardData } from "../engine/score"
 import { BallChip } from "../components/bits"
 import { WhatsAppButton } from "../components/WhatsAppButton"
 import { scorecardText } from "../engine/share-text"
 
-export function Scorecard({ match, state, onOpenPlayer }: { match: Match; state: MatchState; onOpenPlayer: (id: string) => void }) {
-  const [tab, setTab] = useState(String(state.innings.length - 1))
-  const inn = state.innings[Number(tab)] ?? state.current
+/** The full scorecard. Read-only when there is no onOpenPlayer (viewers). */
+export function Scorecard({ card, onOpenPlayer }: { card: ScorecardData; onOpenPlayer?: (id: string) => void }) {
+  const { match } = card
+  const [tab, setTab] = useState(String(card.innings.length - 1))
+  const inn = card.innings[Number(tab)] ?? card.innings[card.innings.length - 1]
   if (!inn) return null
   const extras = inn.extras.wd + inn.extras.nb + inn.extras.b + inn.extras.lb
-  const notOut = new Set(inn.crease.filter(Boolean))
 
   return (
     <div className="flex flex-col gap-4 pb-24">
@@ -23,15 +23,15 @@ export function Scorecard({ match, state, onOpenPlayer }: { match: Match; state:
         <p className="text-sm text-muted-foreground">
           {match.teamA} vs {match.teamB} · {match.overs} overs
         </p>
-        {state.result ? <p className="mt-1 font-semibold text-teal">{state.result}</p> : null}
-        <WhatsAppButton text={scorecardText(match, state)} className="mt-3 h-11 w-full rounded-2xl" label="Share scorecard on WhatsApp" />
-        <PdfButton match={match} state={state} />
+        {card.result ? <p className="mt-1 font-semibold text-teal">{card.result}</p> : null}
+        <WhatsAppButton text={scorecardText(card)} className="mt-3 h-11 w-full rounded-2xl" label="Share scorecard on WhatsApp" />
+        <PdfButton card={card} />
       </header>
 
-      {state.innings.length > 1 ? (
+      {card.innings.length > 1 ? (
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="grid h-11 w-full grid-cols-2 rounded-2xl">
-            {state.innings.map((s, i) => (
+            {card.innings.map((s, i) => (
               <TabsTrigger key={i} value={String(i)} className="rounded-xl">
                 {s.batting} {s.runs}/{s.wickets}
               </TabsTrigger>
@@ -62,11 +62,11 @@ export function Scorecard({ match, state, onOpenPlayer }: { match: Match; state:
             {inn.batters.map((b) => (
               <tr key={b.id} className="border-b last:border-0">
                 <td className="px-4 py-2.5">
-                  <button type="button" onClick={() => onOpenPlayer(b.id)} className={cn("text-left font-semibold underline-offset-2 hover:underline", notOut.has(b.id) && "text-teal")}>
+                  <button type="button" disabled={!onOpenPlayer} onClick={() => onOpenPlayer?.(b.id)} className={cn("text-left font-semibold underline-offset-2 enabled:hover:underline", b.notOut && "text-teal")}>
                     {b.name}
-                    {notOut.has(b.id) ? "*" : ""}
+                    {b.notOut ? "*" : ""}
                   </button>
-                  <p className="text-xs text-muted-foreground">{b.out ?? (b.retired ? "retired not out" : notOut.has(b.id) ? "not out" : "")}</p>
+                  <p className="text-xs text-muted-foreground">{b.out ?? (b.retired ? "retired not out" : b.notOut ? "not out" : "")}</p>
                 </td>
                 <td className="px-1 text-right font-bold tabular-nums">{b.runs}</td>
                 <td className="px-1 text-right tabular-nums text-muted-foreground">{b.balls}</td>
@@ -104,7 +104,7 @@ export function Scorecard({ match, state, onOpenPlayer }: { match: Match; state:
             {inn.bowlers.map((b) => (
               <tr key={b.id} className="border-b last:border-0">
                 <td className="px-4 py-2.5">
-                  <button type="button" onClick={() => onOpenPlayer(b.id)} className="text-left font-semibold underline-offset-2 hover:underline">
+                  <button type="button" disabled={!onOpenPlayer} onClick={() => onOpenPlayer?.(b.id)} className="text-left font-semibold underline-offset-2 enabled:hover:underline">
                     {b.name}
                   </button>
                 </td>
@@ -162,7 +162,8 @@ export function Scorecard({ match, state, onOpenPlayer }: { match: Match; state:
 }
 
 /** Full scorecard as a PDF: the share sheet on phones (WhatsApp, Drive, print), a download on computers. */
-function PdfButton({ match, state }: { match: Match; state: MatchState }) {
+function PdfButton({ card }: { card: ScorecardData }) {
+  const { match } = card
   const [busy, setBusy] = useState(false)
   const share = async () => {
     setBusy(true)
@@ -170,7 +171,7 @@ function PdfButton({ match, state }: { match: Match; state: MatchState }) {
       // Loaded on tap so the PDF library doesn't slow down opening the app.
       const { scorecardPdf, scorecardFileName } = await import("../engine/scorecard-pdf")
       const title = `${match.teamA} vs ${match.teamB} scorecard`
-      await shareFile(scorecardPdf(match, state), scorecardFileName(match), title, state.result ?? title)
+      await shareFile(scorecardPdf(card), scorecardFileName(match), title, card.result ?? title)
     } catch (e) {
       toast.error(`Couldn't make the PDF: ${e instanceof Error ? e.message : String(e)}`)
     } finally {

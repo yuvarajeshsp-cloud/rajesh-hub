@@ -305,7 +305,67 @@ export function battingFirst(m: Pick<Match, "teamA" | "teamB" | "tossWinner" | "
   return m.tossChoice === "bat" ? [m.tossWinner, other] : [other, m.tossWinner]
 }
 
-/** The small summary viewers receive after every ball. */
+/** What a scorecard shows, for the scorer's Scorecard screen, viewers and the PDF. Read-only. */
+export interface ScorecardData {
+  match: Pick<Match, "teamA" | "teamB" | "overs" | "playersPerSide" | "tossWinner" | "tossChoice" | "createdAt">
+  innings: InningsCard[]
+  result?: string
+}
+
+export interface InningsCard {
+  batting: string
+  bowling: string
+  runs: number
+  wickets: number
+  legalBalls: number
+  extras: InningsState["extras"]
+  batters: (Pick<BatterLine, "id" | "name" | "runs" | "balls" | "fours" | "sixes" | "out" | "retired"> & { notOut?: boolean })[]
+  bowlers: Pick<BowlerLine, "id" | "name" | "balls" | "maidens" | "runs" | "wickets">[]
+  fallOfWickets: InningsState["fallOfWickets"]
+  overs: OverLine[]
+}
+
+export function toScorecard(match: Match, st: MatchState): ScorecardData {
+  return {
+    match: {
+      teamA: match.teamA,
+      teamB: match.teamB,
+      overs: match.overs,
+      playersPerSide: match.playersPerSide,
+      tossWinner: match.tossWinner,
+      tossChoice: match.tossChoice,
+      createdAt: match.createdAt,
+    },
+    result: st.result,
+    innings: st.innings.map((inn) => {
+      const atCrease = new Set(inn.crease.filter(Boolean))
+      return {
+        batting: inn.batting,
+        bowling: inn.bowling,
+        runs: inn.runs,
+        wickets: inn.wickets,
+        legalBalls: inn.legalBalls,
+        extras: inn.extras,
+        batters: inn.batters.map(({ id, name, runs, balls, fours, sixes, out, retired }) => ({
+          id,
+          name,
+          runs,
+          balls,
+          fours,
+          sixes,
+          ...(out ? { out } : {}),
+          ...(retired ? { retired } : {}),
+          ...(atCrease.has(id) ? { notOut: true } : {}),
+        })),
+        bowlers: inn.bowlers.map(({ id, name, balls, maidens, runs, wickets }) => ({ id, name, balls, maidens, runs, wickets })),
+        fallOfWickets: inn.fallOfWickets,
+        overs: inn.overs,
+      }
+    }),
+  }
+}
+
+/** The summary viewers receive after every ball, with the full scorecard for the Scorecard tab. */
 export interface LiveSnapshot {
   matchId: string
   title: string
@@ -325,6 +385,8 @@ export interface LiveSnapshot {
   result?: string
   inningsNo: number
   firstInnings?: string
+  /** Full read-only scorecard. Missing from snapshots sent by older app versions. */
+  card?: ScorecardData
   updatedAt: number
 }
 
@@ -363,6 +425,7 @@ export function toSnapshot(match: Match, st: MatchState): LiveSnapshot | null {
     result: st.result,
     inningsNo: st.innings.length,
     firstInnings: st.innings.length === 2 ? `${first.batting} ${first.runs}/${first.wickets} (${oversText(first.legalBalls)})` : undefined,
+    card: toScorecard(match, st),
     updatedAt: Date.now(),
   }
 }

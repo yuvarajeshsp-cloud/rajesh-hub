@@ -2,7 +2,7 @@ import { useState } from "react"
 import { ArrowLeftRight, LogOut, MoreHorizontal, Radio, Trophy, Undo2, Zap } from "lucide-react"
 import { Badge, Button, cn } from "@rajesh-hub/ui"
 import type { DismissalKind, Extra, InningsEvent, Match, Player } from "../engine/types"
-import { DISMISSALS, oversText, runRate, strikeRate, type MatchState } from "../engine/score"
+import { DISMISSALS, oversText, runRate, strikeRate, type MatchState, toScorecard } from "../engine/score"
 import { isCommon, teamsOf } from "../engine/stats"
 import { liveScoreText, scorecardText } from "../engine/share-text"
 import { BallChip, Choice, EmptyBall, PadButton, SectionLabel, Sheet } from "../components/bits"
@@ -149,7 +149,7 @@ export function Scoring(props: ScoringProps) {
           {state.result ? (
             <>
               <p className="text-xl font-bold">{state.result}</p>
-              <WhatsAppButton text={scorecardText(match, state)} className="h-12 w-full rounded-2xl text-base font-bold" label="Share result on WhatsApp" />
+              <WhatsAppButton text={scorecardText(toScorecard(match, state))} className="h-12 w-full rounded-2xl text-base font-bold" label="Share result on WhatsApp" />
               <Button variant="outline" className="h-12 w-full rounded-2xl text-base font-bold" onClick={onNewMatch}>
                 New match
               </Button>

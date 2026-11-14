@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
 import { ArrowLeft, Radio, Smartphone, Zap } from "lucide-react"
 import { Capacitor } from "@capacitor/core"
-import { cn } from "@rajesh-hub/ui"
+import { cn, Tabs, TabsList, TabsTrigger } from "@rajesh-hub/ui"
+import { Scorecard } from "./Scorecard"
 import type { LiveSnapshot } from "../engine/score"
 import { live } from "../live"
 import { BallChip, EmptyBall } from "../components/bits"
@@ -46,6 +47,7 @@ function ago(ts: number, now: number) {
 /** What anyone with the link sees. No login, no install. */
 export function Viewer({ matchId }: { matchId: string }) {
   const snap = useLive(matchId)
+  const [view, setView] = useState<"live" | "card">("live")
   // Keep it on Home's list, so it can be reopened without the link.
   useEffect(() => {
     void rememberWatched(matchId, snap)
@@ -68,6 +70,7 @@ export function Viewer({ matchId }: { matchId: string }) {
   }
 
   const legal = snap.thisOver.filter((m) => !/Wd|Nb/.test(m.label)).length
+  const showCard = view === "card" && snap.card
 
   return (
     <div className="mx-auto flex min-h-svh max-w-lg flex-col gap-3 p-4">
@@ -77,6 +80,21 @@ export function Viewer({ matchId }: { matchId: string }) {
           {snap.result ? "FINAL" : (<><span className="size-1.5 animate-pulse rounded-full bg-white" /> LIVE</>)}
         </span>
       </header>
+
+      {snap.card ? (
+        <Tabs value={view} onValueChange={(v) => setView(v as "live" | "card")}>
+          <TabsList className="grid h-11 w-full grid-cols-2 rounded-2xl">
+            <TabsTrigger value="live" className="rounded-xl">Live</TabsTrigger>
+            <TabsTrigger value="card" className="rounded-xl">Scorecard</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      ) : null}
+
+      {showCard ? (
+        // Same scorecard the scorer sees, read-only (no player links, nothing to edit).
+        <Scorecard card={snap.card!} />
+      ) : (
+      <>
 
       <section className="rounded-3xl bg-gradient-to-br from-navy to-brand-blue p-6 text-white shadow-lg">
         <p className="text-sm font-semibold text-white/80">{snap.batting}</p>
@@ -137,6 +155,9 @@ export function Viewer({ matchId }: { matchId: string }) {
           </span>
         ) : null}
       </section>
+
+      </>
+      )}
 
       <div className="mt-auto flex flex-col items-center gap-3 pt-4">
         <ViewerActions matchId={matchId} />

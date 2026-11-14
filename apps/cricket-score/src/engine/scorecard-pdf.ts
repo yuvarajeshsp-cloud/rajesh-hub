@@ -1,6 +1,5 @@
 import { jsPDF } from "jspdf"
-import type { Match } from "./types"
-import { oversText, runRate, strikeRate, type InningsState, type MatchState } from "./score"
+import { oversText, runRate, strikeRate, type InningsCard, type ScorecardData } from "./score"
 
 type RGB = [number, number, number]
 
@@ -37,13 +36,14 @@ interface Col {
   align?: "left" | "right"
 }
 
-export function scorecardFileName(match: Match): string {
+export function scorecardFileName(match: ScorecardData["match"]): string {
   const slug = `${match.teamA}-vs-${match.teamB}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
   return `scorecard-${slug || "match"}-${match.createdAt.slice(0, 10)}.pdf`
 }
 
 /** The full scorecard (every innings) as an A4 PDF. */
-export function scorecardPdf(match: Match, state: MatchState): Blob {
+export function scorecardPdf(card: ScorecardData): Blob {
+  const { match } = card
   const doc = new jsPDF({ unit: "mm", format: "a4" })
   const navy = token("navy")
   const blue = token("brand-blue")
@@ -77,8 +77,8 @@ export function scorecardPdf(match: Match, state: MatchState): Blob {
   const date = new Date(match.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
   text(`${match.overs} overs · ${match.playersPerSide} a side · ${date}`, M, 29, { size: 9, color: [255, 255, 255] })
   y = 42
-  if (state.result) {
-    text(state.result, M, y, { size: 13, bold: true, color: teal })
+  if (card.result) {
+    text(card.result, M, y, { size: 13, bold: true, color: teal })
     y += 8
   }
   const toss = `${match.tossWinner} won the toss and chose to ${match.tossChoice}`
@@ -117,7 +117,7 @@ export function scorecardPdf(match: Match, state: MatchState): Blob {
     }
   }
 
-  const innings = (inn: InningsState, i: number) => {
+  const innings = (inn: InningsCard, i: number) => {
     ensure(30)
     // Innings header
     doc.setFillColor(...blue)
@@ -131,7 +131,6 @@ export function scorecardPdf(match: Match, state: MatchState): Blob {
     })
     y += 12
 
-    const notOut = new Set(inn.crease.filter(Boolean))
     const nameW = W - 18 * 4 - 22
     table(
       [
@@ -143,8 +142,8 @@ export function scorecardPdf(match: Match, state: MatchState): Blob {
         { label: "SR", width: 22, align: "right" },
       ],
       inn.batters.map((b) => ({
-        cells: [`${b.name}${notOut.has(b.id) ? "*" : ""}`, String(b.runs), String(b.balls), String(b.fours), String(b.sixes), strikeRate(b.runs, b.balls)],
-        sub: b.out ?? (b.retired ? "retired not out" : notOut.has(b.id) ? "not out" : undefined),
+        cells: [`${b.name}${b.notOut ? "*" : ""}`, String(b.runs), String(b.balls), String(b.fours), String(b.sixes), strikeRate(b.runs, b.balls)],
+        sub: b.out ?? (b.retired ? "retired not out" : b.notOut ? "not out" : undefined),
         bold: [0, 1],
       })),
     )
@@ -192,7 +191,7 @@ export function scorecardPdf(match: Match, state: MatchState): Blob {
     y += 5
   }
 
-  state.innings.forEach(innings)
+  card.innings.forEach(innings)
 
   // Footer on every page
   const pages = doc.getNumberOfPages()

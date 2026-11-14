@@ -4,7 +4,7 @@ import { toast } from "sonner"
 import { BottomNav, Toaster } from "@rajesh-hub/ui"
 import { useStore } from "@rajesh-hub/offline-store"
 import type { InningsEvent, Match, MatchSetup, Player } from "./engine/types"
-import { battingFirst, computeMatch, toSnapshot } from "./engine/score"
+import { battingFirst, computeMatch, toScorecard, toSnapshot } from "./engine/score"
 import { live, liveUrl, newSecret } from "./live"
 import { newId, newPlayer, store, type AppData } from "./store"
 import { demoData } from "./demo"
@@ -204,7 +204,7 @@ function ScorerApp() {
                 onShare={() => setTab("share")}
               />
             )}
-            {shown === "card" && match && state && <Scorecard match={match} state={state} onOpenPlayer={setProfileId} />}
+            {shown === "card" && match && state && <Scorecard card={toScorecard(match, state)} onOpenPlayer={setProfileId} />}
             {shown === "players" && (
               <Players
                 players={data.players}
