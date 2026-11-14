@@ -1,0 +1,79 @@
+# Cricket Score: handover
+
+Live cricket scoring app. Viewers open a link to watch the score live, with no login and no app install. Built from `templates/app` in this hub (React 19, Vite 7, Tailwind 4, Capacitor 8).
+
+- **Branch:** `claude/festive-heisenberg-18rrxr` (all work is pushed; no pull request opened yet)
+- **Proof-of-concept link:** https://claude.ai/artifact/6B6SGRwWp3B8BLrZAEF8zB (same-device mode only, because that page can't reach Supabase)
+
+## Status
+
+| Area | State |
+|---|---|
+| Scoring engine, all screens | Done and tested in a phone-sized browser |
+| Player profiles, any-player picks, move or make common across teams, retire not out / retired out | Done |
+| WhatsApp share (plain `wa.me` text links, no WhatsApp Business setup) | Done |
+| Supabase live broadcast code | Written and builds, but **not run against a real project yet** |
+| Supabase project | **Not created** (needs Rajesh's OK; see Next steps) |
+| Netlify hosting | `netlify.toml` added; site not created |
+| Android / iOS build | Not started (Capacitor config exists: `com.rajesh.cricketscore`) |
+
+## Run it
+
+```bash
+npm install                         # at the hub root (npm workspaces)
+cd apps/cricket-score
+cp .env.example .env                # leave empty for same-device mode
+npx vite                            # dev server
+npx tsc -p tsconfig.json --noEmit   # typecheck
+npx vite build
+```
+
+Before committing, run the hub checks from `CLAUDE.md`: `npm run typecheck` at the root, then `npx vite build` in `templates/app`.
+
+On the Home screen, **Load a demo match** adds 22 players and 2 matches: one finished, one mid-chase.
+
+## How it works
+
+**Event log.** Each innings is a list of events (`src/engine/types.ts`): `ball`, `batter`, `bowler`, `swap`, `retire`. The full scorecard is rebuilt from that list on every change (`computeInnings` / `computeMatch` in `src/engine/score.ts`), so **Undo just removes the last event**. Never store totals.
+- **Players** have ids (`Player` in `types.ts`).
+- Each `Match` has a `roster` (player id → name at the time), `squads` (team → player ids; a *common* player is in both), and a `secret` that stays on the phone.
+- Stats across matches: `src/engine/stats.ts`. WhatsApp texts: `src/engine/share-text.ts`.
+
+**What the engine handles:** strike changes, the end of an over (the same bowler can't bowl two overs in a row), wides, no-balls (with the free hit), byes and leg byes, every way of getting out, retired not out (can return with the same score) and retired out (a wicket), all out (`playersPerSide - 1` wickets), overs used up, the chase, and the result. Ball events sent after an innings is over are ignored (`addEvent` in `App.tsx`).
+
+**Saving on the phone.** `src/store.ts` uses `@rajesh-hub/offline-store` (schema v2). `normalize` upgrades older saved matches that used names instead of ids, and adds a missing `secret`. If storage is blocked, the app keeps everything in memory instead.
+
+**Live sharing.** All of it goes through one interface, `LiveTransport` (`src/live/transport.ts`):
+- `src/live/index.ts` picks **Supabase** when `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are set, otherwise the same-device channel (BroadcastChannel plus localStorage).
+- `App.tsx` publishes `toSnapshot(match, state)`, a summary of about 1 KB, after every change.
+- Viewer pages: `#/live/<matchId>` and `#/overlay/<matchId>` (`src/screens/Viewer.tsx`).
+- `src/live/supabase.ts`: the scorer queues only the newest score, retries with backoff and again when the phone comes back online, and reports its status (local / sending / live / offline). The viewer loads the database row, then follows Realtime changes, and loads the row again after reconnecting or when the tab becomes visible.
+
+**Database** (`supabase/migrations/20261114000000_live_matches.sql`):
+- `live_matches`: anyone can read it, and it's in the `supabase_realtime` publication.
+- `live_match_owners`: holds the SHA-256 hash of each scorer's secret. Nobody can read it.
+- `publish_score(p_id, p_secret, p_snapshot)` (security definer) is the only way to write. The first publish claims the match code; later publishes must carry the same secret. It rejects secrets under 32 characters and summaries over 20 KB.
+
+**Screens** (`src/screens`): Home, Setup, Scoring (number pad, plus sheets for extras, wickets, more/retire, and picking the next player), Scorecard, Players and PlayerProfile, Share (QR code, WhatsApp, overlay link, viewer preview). The shared player picker with the cross-team warning is `src/components/PlayerPicker.tsx`.
+
+## Next steps
+
+1. **Create the Supabase project.** Rajesh has agreed to use Supabase. Get his explicit OK before creating it: the session's safety check blocked the first attempt. The org is `Paavai-Embroidery` (`wgnrawrhiyurthawcihc`), which already has one project, `Embroidery-Shop-Manager-DB`, so this uses the second free slot. Plan: name `cricket-score`, region `ap-south-1`.
+2. **Set up the database.** Apply the migration file above, then run the security advisors.
+3. **Test the access rules with SQL:**
+   - The first `publish_score` succeeds.
+   - A second call with the same secret updates the row.
+   - A call with a different secret fails with `not the scorer for this match`.
+   - Reading `live_match_owners` as `anon` returns nothing.
+4. **Configure the app.** Put the project URL and publishable/anon key into `.env` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`).
+5. **Netlify.** Create the site with base directory `apps/cricket-score`, set the same variables plus `VITE_PUBLIC_URL` (the site's address, so phones share a link that works), deploy, then test with two phones.
+6. **Keep the project awake.** Add the hub's keep-awake job (`packages/supabase-kit/netlify`, HUB-OPS-02) so the free project doesn't pause.
+7. **Later:** delete old `live_matches` rows (for example with pg_cron after 30 days), keep the screen awake while scoring, share the scorecard as an image, saved teams, Android build, ground (hotspot) mode, tournaments.
+
+## Notes
+
+- **Hub template fix (done):** packages have no tsconfig, so esbuild compiled their `.tsx` with the classic JSX runtime and the page failed with "React is not defined". Fixed with `esbuild: { jsx: "automatic" }` in `templates/app/vite.config.ts` and in this app.
+- **Colours:** only hub tokens (`navy`, `brand-blue`, `teal`, `gold`, `destructive`, `accent`, …). The only literal colour is `text-white` on brand-coloured surfaces.
+- **Catalogue:** nothing has been added to `CATALOGUE.md`. The scoring engine is cricket-specific. `LiveTransport` has no business words in it, so if a second app needs live sharing, move it into the hub as a package then.
+- **Supabase free plan:** about 200 viewers watching at the same time per project. If that's ever exceeded, the options are the Pro plan or adding an MQTT transport behind the same interface.
+- **Single-file preview build:** the proof-of-concept link was made with `vite build --base ./` using `inlineDynamicImports` and `cssCodeSplit: false`, then inlining the JS and CSS into one HTML file (the config was temporary and isn't committed). Viewer links don't work inside claude.ai pages, so the Share screen has an in-app "Viewer preview".
