@@ -32,7 +32,8 @@ function useHashRoute() {
 export default function App() {
   const hash = useHashRoute()
   const live = hash.match(/^#\/(live|overlay)\/([a-z0-9]+)/)
-  if (live) return live[1] === "live" ? <Viewer matchId={live[2]} /> : <Overlay matchId={live[2]} />
+  // key: a different match code starts a fresh viewer, so the old score never shows.
+  if (live) return live[1] === "live" ? <Viewer key={live[2]} matchId={live[2]} /> : <Overlay key={live[2]} matchId={live[2]} />
   return <ScorerApp />
 }
 
