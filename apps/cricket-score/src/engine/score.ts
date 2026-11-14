@@ -1,0 +1,343 @@
+import type { DismissalKind, Extra, Innings, InningsEvent, Match } from "./types"
+
+export interface BatterLine {
+  name: string
+  runs: number
+  balls: number
+  fours: number
+  sixes: number
+  /** Dismissal text, e.g. "b Bumrah". Undefined while not out. */
+  out?: string
+}
+
+export interface BowlerLine {
+  name: string
+  balls: number
+  runs: number
+  wickets: number
+  maidens: number
+  dots: number
+}
+
+export interface BallMark {
+  label: string
+  tone: "dot" | "run" | "four" | "six" | "wicket" | "extra"
+}
+
+export interface OverLine {
+  bowler: string
+  balls: BallMark[]
+  runs: number
+}
+
+export interface InningsState {
+  batting: string
+  bowling: string
+  runs: number
+  wickets: number
+  legalBalls: number
+  extras: { wd: number; nb: number; b: number; lb: number }
+  batters: BatterLine[]
+  bowlers: BowlerLine[]
+  /** [striker, non-striker]; null while waiting for a new batter. */
+  crease: [string | null, string | null]
+  bowler: string | null
+  lastOverBowler: string | null
+  overs: OverLine[]
+  fallOfWickets: { score: number; wicket: number; batter: string; over: string }[]
+  freeHit: boolean
+  complete: boolean
+  /** What the scorer must pick before the next ball. */
+  needs: "batter" | "bowler" | null
+}
+
+export const DISMISSALS: { kind: DismissalKind; label: string; bowlerCredit: boolean }[] = [
+  { kind: "bowled", label: "Bowled", bowlerCredit: true },
+  { kind: "caught", label: "Caught", bowlerCredit: true },
+  { kind: "lbw", label: "LBW", bowlerCredit: true },
+  { kind: "run-out", label: "Run out", bowlerCredit: false },
+  { kind: "stumped", label: "Stumped", bowlerCredit: true },
+  { kind: "hit-wicket", label: "Hit wicket", bowlerCredit: true },
+]
+
+export function oversText(legalBalls: number): string {
+  return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`
+}
+
+export function runRate(runs: number, legalBalls: number): string {
+  return legalBalls ? ((runs * 6) / legalBalls).toFixed(2) : "0.00"
+}
+
+export function strikeRate(runs: number, balls: number): string {
+  return balls ? ((runs * 100) / balls).toFixed(1) : "0.0"
+}
+
+function dismissalText(kind: DismissalKind, bowler: string, fielder?: string): string {
+  switch (kind) {
+    case "bowled": return `b ${bowler}`
+    case "caught": return fielder ? `c ${fielder} b ${bowler}` : `c & b ${bowler}`
+    case "lbw": return `lbw b ${bowler}`
+    case "run-out": return fielder ? `run out (${fielder})` : "run out"
+    case "stumped": return fielder ? `st ${fielder} b ${bowler}` : `st b ${bowler}`
+    case "hit-wicket": return `hit wicket b ${bowler}`
+  }
+}
+
+export function ballMark(ev: Extract<InningsEvent, { type: "ball" }>): BallMark {
+  const extraLabel: Record<Extra, string> = { wd: "Wd", nb: "Nb", b: "B", lb: "Lb" }
+  let label: string
+  let tone: BallMark["tone"]
+  if (!ev.extra) {
+    label = ev.runs === 0 ? "•" : String(ev.runs)
+    tone = ev.runs === 4 ? "four" : ev.runs === 6 ? "six" : ev.runs === 0 ? "dot" : "run"
+  } else if (ev.extra === "wd" || ev.extra === "nb") {
+    label = ev.runs ? `${ev.runs}${extraLabel[ev.extra]}` : extraLabel[ev.extra]
+    tone = "extra"
+  } else {
+    label = `${ev.runs}${extraLabel[ev.extra]}`
+    tone = "extra"
+  }
+  if (ev.wicket) {
+    label = ev.runs ? `${ev.runs}W` : "W"
+    tone = "wicket"
+  }
+  return { label, tone }
+}
+
+export function computeInnings(inn: Innings, match: Pick<Match, "overs" | "playersPerSide">, target?: number): InningsState {
+  const s: InningsState = {
+    batting: inn.batting,
+    bowling: inn.bowling,
+    runs: 0,
+    wickets: 0,
+    legalBalls: 0,
+    extras: { wd: 0, nb: 0, b: 0, lb: 0 },
+    batters: [],
+    bowlers: [],
+    crease: [null, null],
+    bowler: null,
+    lastOverBowler: null,
+    overs: [],
+    fallOfWickets: [],
+    freeHit: false,
+    complete: false,
+    needs: "batter",
+  }
+  let overConceded = 0
+  let current: OverLine | null = null
+
+  const batter = (name: string) => {
+    let b = s.batters.find((x) => x.name === name)
+    if (!b) {
+      b = { name, runs: 0, balls: 0, fours: 0, sixes: 0 }
+      s.batters.push(b)
+    }
+    return b
+  }
+  const bowlerLine = (name: string) => {
+    let b = s.bowlers.find((x) => x.name === name)
+    if (!b) {
+      b = { name, balls: 0, runs: 0, wickets: 0, maidens: 0, dots: 0 }
+      s.bowlers.push(b)
+    }
+    return b
+  }
+  const swap = () => {
+    s.crease = [s.crease[1], s.crease[0]]
+  }
+
+  for (const ev of inn.events) {
+    if (ev.type === "batter") {
+      batter(ev.name)
+      if (s.crease[0] === null) s.crease[0] = ev.name
+      else if (s.crease[1] === null) s.crease[1] = ev.name
+      continue
+    }
+    if (ev.type === "swap") {
+      swap()
+      continue
+    }
+    if (ev.type === "bowler") {
+      s.bowler = ev.name
+      bowlerLine(ev.name)
+      current = { bowler: ev.name, balls: [], runs: 0 }
+      s.overs.push(current)
+      overConceded = 0
+      continue
+    }
+
+    // A delivery.
+    const striker = s.crease[0]!
+    const nonStriker = s.crease[1]!
+    const bowl = bowlerLine(s.bowler!)
+    const bat = batter(striker)
+    const legal = ev.extra !== "wd" && ev.extra !== "nb"
+    let total = ev.runs
+    let conceded = 0
+
+    switch (ev.extra) {
+      case undefined:
+        bat.runs += ev.runs
+        bat.balls++
+        conceded = ev.runs
+        if (ev.runs === 4) bat.fours++
+        if (ev.runs === 6) bat.sixes++
+        break
+      case "nb":
+        total += 1
+        s.extras.nb += 1
+        bat.runs += ev.runs
+        bat.balls++
+        conceded = 1 + ev.runs
+        if (ev.runs === 4) bat.fours++
+        if (ev.runs === 6) bat.sixes++
+        break
+      case "wd":
+        total += 1
+        s.extras.wd += 1 + ev.runs
+        conceded = 1 + ev.runs
+        break
+      case "b":
+      case "lb":
+        s.extras[ev.extra] += ev.runs
+        bat.balls++
+        break
+    }
+
+    s.runs += total
+    bowl.runs += conceded
+    overConceded += conceded
+    if (legal) {
+      s.legalBalls++
+      bowl.balls++
+      if (total === 0 && !ev.wicket) bowl.dots++
+    }
+    current?.balls.push(ballMark(ev))
+    if (current) current.runs += total
+
+    if (ev.runs % 2 === 1) swap()
+
+    if (ev.wicket) {
+      const outName = ev.wicket.out === "striker" ? striker : nonStriker
+      const info = DISMISSALS.find((d) => d.kind === ev.wicket!.kind)!
+      batter(outName).out = dismissalText(ev.wicket.kind, bowl.name, ev.wicket.fielder)
+      if (info.bowlerCredit) bowl.wickets++
+      s.wickets++
+      s.fallOfWickets.push({ score: s.runs, wicket: s.wickets, batter: outName, over: oversText(s.legalBalls) })
+      s.crease = s.crease.map((n) => (n === outName ? null : n)) as InningsState["crease"]
+    }
+
+    s.freeHit = ev.extra === "nb" || (s.freeHit && !legal)
+
+    if (legal && s.legalBalls % 6 === 0) {
+      if (overConceded === 0 && current && current.balls.length >= 6) bowl.maidens++
+      swap()
+      s.lastOverBowler = s.bowler
+      s.bowler = null
+    }
+  }
+
+  const allOut = s.wickets >= match.playersPerSide - 1
+  const oversDone = s.legalBalls >= match.overs * 6
+  const chased = target !== undefined && s.runs >= target
+  s.complete = allOut || oversDone || chased
+  s.needs = s.complete ? null : s.crease.includes(null) ? "batter" : s.bowler === null ? "bowler" : null
+  return s
+}
+
+export interface MatchState {
+  innings: InningsState[]
+  current: InningsState | null
+  target?: number
+  result?: string
+}
+
+export function computeMatch(match: Match): MatchState {
+  const states: InningsState[] = []
+  match.innings.forEach((inn, i) => {
+    const target = i === 1 && states[0] ? states[0].runs + 1 : undefined
+    states.push(computeInnings(inn, match, target))
+  })
+  const target = states[0]?.complete ? states[0].runs + 1 : undefined
+  let result: string | undefined
+  const second = states[1]
+  if (second?.complete && target !== undefined) {
+    if (second.runs >= target) {
+      const left = match.playersPerSide - 1 - second.wickets
+      result = `${second.batting} won by ${left} wicket${left === 1 ? "" : "s"}`
+    } else if (second.runs === target - 1) {
+      result = "Match tied"
+    } else {
+      const by = target - 1 - second.runs
+      result = `${states[0].batting} won by ${by} run${by === 1 ? "" : "s"}`
+    }
+  }
+  return { innings: states, current: states[states.length - 1] ?? null, target, result }
+}
+
+export function battingFirst(m: Pick<Match, "teamA" | "teamB" | "tossWinner" | "tossChoice">): [string, string] {
+  const other = m.tossWinner === m.teamA ? m.teamB : m.teamA
+  return m.tossChoice === "bat" ? [m.tossWinner, other] : [other, m.tossWinner]
+}
+
+/** The small summary viewers receive after every ball. */
+export interface LiveSnapshot {
+  matchId: string
+  title: string
+  batting: string
+  bowling: string
+  runs: number
+  wickets: number
+  overs: string
+  maxOvers: number
+  crr: string
+  target?: number
+  need?: string
+  batters: { name: string; runs: number; balls: number; onStrike: boolean }[]
+  bowler?: { name: string; figures: string }
+  thisOver: BallMark[]
+  freeHit: boolean
+  result?: string
+  inningsNo: number
+  firstInnings?: string
+  updatedAt: number
+}
+
+export function toSnapshot(match: Match, st: MatchState): LiveSnapshot | null {
+  const cur = st.current
+  if (!cur) return null
+  const ballsLeft = match.overs * 6 - cur.legalBalls
+  const need =
+    st.target !== undefined && st.innings.length === 2 && !st.result
+      ? `Need ${Math.max(0, st.target - cur.runs)} off ${ballsLeft} ball${ballsLeft === 1 ? "" : "s"}`
+      : undefined
+  const bowlerName = cur.bowler ?? cur.lastOverBowler
+  const bl = cur.bowlers.find((b) => b.name === bowlerName)
+  const first = st.innings[0]
+  return {
+    matchId: match.id,
+    title: `${match.teamA} vs ${match.teamB}`,
+    batting: cur.batting,
+    bowling: cur.bowling,
+    runs: cur.runs,
+    wickets: cur.wickets,
+    overs: oversText(cur.legalBalls),
+    maxOvers: match.overs,
+    crr: runRate(cur.runs, cur.legalBalls),
+    target: st.innings.length === 2 ? st.target : undefined,
+    need,
+    batters: cur.crease
+      .filter((n): n is string => n !== null)
+      .map((n, i) => {
+        const b = cur.batters.find((x) => x.name === n)!
+        return { name: n, runs: b.runs, balls: b.balls, onStrike: i === 0 && cur.crease[0] === n }
+      }),
+    bowler: bl ? { name: bl.name, figures: `${oversText(bl.balls)}-${bl.maidens}-${bl.runs}-${bl.wickets}` } : undefined,
+    thisOver: cur.overs[cur.overs.length - 1]?.balls ?? [],
+    freeHit: cur.freeHit,
+    result: st.result,
+    inningsNo: st.innings.length,
+    firstInnings: st.innings.length === 2 ? `${first.batting} ${first.runs}/${first.wickets} (${oversText(first.legalBalls)})` : undefined,
+    updatedAt: Date.now(),
+  }
+}
