@@ -2,12 +2,12 @@ import { useEffect, useState } from "react"
 import { Radio, Zap } from "lucide-react"
 import { cn } from "@rajesh-hub/ui"
 import type { LiveSnapshot } from "../engine/score"
-import { localTransport } from "../live/transport"
+import { live } from "../live"
 import { BallChip, EmptyBall } from "../components/bits"
 
 function useLive(matchId: string) {
   const [snap, setSnap] = useState<LiveSnapshot | null>(null)
-  useEffect(() => localTransport.subscribe(matchId, setSnap), [matchId])
+  useEffect(() => live.subscribe(matchId, setSnap), [matchId])
   return snap
 }
 

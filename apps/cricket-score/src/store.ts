@@ -1,5 +1,6 @@
 import { createStore } from "@rajesh-hub/offline-store"
 import type { Match, Player } from "./engine/types"
+import { newSecret } from "./live"
 
 export interface AppData {
   players: Player[]
@@ -32,7 +33,7 @@ function normalize(raw: unknown): AppData {
   const d = (raw ?? {}) as Partial<AppData>
   return {
     players: Array.isArray(d.players) ? d.players : [],
-    matches: Array.isArray(d.matches) ? d.matches.map(upgradeMatch) : [],
+    matches: Array.isArray(d.matches) ? d.matches.map(upgradeMatch).map((m) => (m.secret ? m : { ...m, secret: newSecret() })) : [],
     currentId: typeof d.currentId === "string" ? d.currentId : null,
   }
 }

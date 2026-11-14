@@ -8,14 +8,12 @@ import { liveScoreText } from "../engine/share-text"
 import { WhatsAppButton } from "../components/WhatsAppButton"
 import { SectionLabel } from "../components/bits"
 import { Viewer } from "./Viewer"
-
-export function liveUrl(matchId: string, kind: "live" | "overlay" = "live") {
-  return `${location.origin}${location.pathname}#/${kind}/${matchId}`
-}
+import { isOnline, liveUrl, STATUS_TEXT } from "../live"
+import { useLiveStatus } from "../live/useLiveStatus"
 
 const MODES = [
-  { key: "device", icon: Smartphone, title: "This device", text: "Open the viewer in another tab or window. Proof of concept.", ready: true },
-  { key: "online", icon: Globe, title: "Online", text: "Anyone, anywhere, through a free relay. No login.", ready: false },
+  { key: "device", icon: Smartphone, title: "This device", text: "Viewer in another tab on this phone. Used when no Supabase project is set.", ready: !isOnline },
+  { key: "online", icon: Globe, title: "Online", text: "Anyone, anywhere, through Supabase. No login.", ready: isOnline },
   { key: "ground", icon: Wifi, title: "Ground (hotspot)", text: "Phones at the ground join your hotspot. No internet needed.", ready: false },
 ] as const
 
@@ -24,6 +22,7 @@ export function Share({ match, state }: { match: Match; state: MatchState }) {
   const [qr, setQr] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
   const [preview, setPreview] = useState(false)
+  const status = useLiveStatus()
 
   useEffect(() => {
     QRCode.toDataURL(url, { margin: 1, width: 480, errorCorrectionLevel: "M" }).then(setQr, () => setQr(null))
@@ -51,11 +50,14 @@ export function Share({ match, state }: { match: Match; state: MatchState }) {
       <section className="flex flex-col items-center gap-4 rounded-3xl bg-card p-5 ring-1 ring-border">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <span className="relative flex size-2.5">
-            <span className="absolute inline-flex size-full animate-ping rounded-full bg-destructive opacity-60" />
-            <span className="relative inline-flex size-2.5 rounded-full bg-destructive" />
+            <span className={cn("absolute inline-flex size-full rounded-full opacity-60", status === "live" && "animate-ping bg-destructive", status === "offline" ? "bg-gold" : "bg-destructive")} />
+            <span className={cn("relative inline-flex size-2.5 rounded-full", status === "offline" ? "bg-gold" : status === "local" ? "bg-muted-foreground" : "bg-destructive")} />
           </span>
-          Broadcasting · match code <span className="font-mono tracking-widest">{match.id}</span>
+          {STATUS_TEXT[status]}
         </div>
+        <p className="-mt-2 text-xs text-muted-foreground">
+          Match code <span className="font-mono tracking-widest">{match.id}</span>
+        </p>
         <div className="rounded-2xl bg-white p-3 shadow-sm">
           {qr ? <img src={qr} alt="QR code for the live score link" className="size-52" /> : <div className="size-52" />}
         </div>
@@ -88,7 +90,7 @@ export function Share({ match, state }: { match: Match; state: MatchState }) {
                 <span className="block font-semibold">{m.title}</span>
                 <span className="block text-xs text-muted-foreground">{m.text}</span>
               </span>
-              {m.ready ? <Badge>On</Badge> : <Badge variant="outline">Next step</Badge>}
+              {m.ready ? <Badge>On</Badge> : <Badge variant="outline">{m.key === "ground" ? "Later" : "Off"}</Badge>}
             </div>
           ))}
         </div>

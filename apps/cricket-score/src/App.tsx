@@ -5,7 +5,7 @@ import { BottomNav, Toaster } from "@rajesh-hub/ui"
 import { useStore } from "@rajesh-hub/offline-store"
 import type { InningsEvent, Match, MatchSetup, Player } from "./engine/types"
 import { battingFirst, computeMatch, toSnapshot } from "./engine/score"
-import { localTransport } from "./live/transport"
+import { live, liveUrl, newSecret } from "./live"
 import { newId, newPlayer, store, type AppData } from "./store"
 import { demoData } from "./demo"
 import type { PickResult } from "./components/PlayerPicker"
@@ -13,7 +13,7 @@ import { Home } from "./screens/Home"
 import { Setup } from "./screens/Setup"
 import { Scoring } from "./screens/Scoring"
 import { Scorecard } from "./screens/Scorecard"
-import { Share, liveUrl } from "./screens/Share"
+import { Share } from "./screens/Share"
 import { Overlay, Viewer } from "./screens/Viewer"
 import { PlayerProfile, Players } from "./screens/Players"
 
@@ -74,7 +74,7 @@ function ScorerApp() {
 
   // Every change goes out to viewers.
   useEffect(() => {
-    if (snapshot) localTransport.publish(snapshot)
+    if (snapshot && match?.secret) live.publish(snapshot, match.secret)
   }, [snapshot])
 
   useEffect(() => {
@@ -115,7 +115,7 @@ function ScorerApp() {
         .flat()
         .map((id) => [id, all.find((p) => p.id === id)?.name ?? id]),
     )
-    const m: Match = { ...s, id: newId(), createdAt: new Date().toISOString(), roster, innings: [{ batting: bat, bowling: bowl, events: [] }] }
+    const m: Match = { ...s, id: newId(), secret: newSecret(), createdAt: new Date().toISOString(), roster, innings: [{ batting: bat, bowling: bowl, events: [] }] }
     update((d) => ({ ...d, players: [...d.players, ...created], matches: [...d.matches, m], currentId: m.id }))
     setSetupOpen(false)
     setTab("score")

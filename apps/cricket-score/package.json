@@ -20,6 +20,7 @@
     "@rajesh-hub/supabase-kit": "*",
     "@rajesh-hub/tokens": "*",
     "@rajesh-hub/ui": "*",
+    "@supabase/supabase-js": "^2.112.4",
     "@tailwindcss/vite": "^4.2.1",
     "@types/qrcode": "^1.5.6",
     "lucide-react": "^1.6.0",

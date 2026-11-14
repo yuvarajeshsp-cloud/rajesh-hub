@@ -55,4 +55,6 @@ export interface Match extends MatchSetup {
   /** Player id → name as it was in this match, so the scorecard never depends on the player list. */
   roster: Record<string, string>
   innings: Innings[]
+  /** Proves this phone is the scorer when publishing. Stays on the phone; never sent to viewers. */
+  secret?: string
 }

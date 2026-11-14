@@ -1,5 +1,6 @@
 import type { InningsEvent, Match, Player } from "./engine/types"
 import { newId } from "./store"
+import { newSecret } from "./live"
 
 /** Example players and two example matches (one finished, one mid-chase), clearly named as a demo. */
 export function demoData(): { players: Player[]; matches: Match[] } {
@@ -28,6 +29,7 @@ export function demoData(): { players: Player[]; matches: Match[] } {
   const done: Match = {
     ...base,
     id: newId(),
+    secret: newSecret(),
     createdAt: new Date(now - 864e5).toISOString(),
     tossWinner: "Royal Strikers",
     tossChoice: "bowl",
@@ -69,6 +71,7 @@ export function demoData(): { players: Player[]; matches: Match[] } {
   const live: Match = {
     ...base,
     id: newId(),
+    secret: newSecret(),
     createdAt: new Date(now).toISOString(),
     tossWinner: "Chennai Lions",
     tossChoice: "bowl",

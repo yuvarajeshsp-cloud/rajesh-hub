@@ -1,18 +1,23 @@
 import type { LiveSnapshot } from "../engine/score"
 
+export type LiveStatus = "local" | "sending" | "live" | "offline"
+
 /**
  * How the score reaches viewers. The app only talks to this interface, so the
- * POC's same-device channel can be swapped for MQTT, Supabase Realtime or the
- * phone hotspot server without touching any screen.
+ * same-device channel, Supabase Realtime, MQTT or a hotspot server can be
+ * swapped without touching any screen.
  */
 export interface LiveTransport {
-  publish(snapshot: LiveSnapshot): void
+  /** Send the latest score. `secret` proves this phone is the scorer. */
+  publish(snapshot: LiveSnapshot, secret: string): void
   subscribe(matchId: string, onSnapshot: (s: LiveSnapshot) => void): () => void
+  /** Scorer side: whether the last score reached viewers. */
+  onStatus(cb: (s: LiveStatus) => void): () => void
 }
 
 const LAST_KEY = (id: string) => `cricket-live:${id}`
 
-/** POC transport: other tabs and windows on the same device (BroadcastChannel). */
+/** Same-device transport (other tabs and windows), used when no Supabase project is set. */
 export const localTransport: LiveTransport = {
   publish(snapshot) {
     try {
@@ -45,5 +50,9 @@ export const localTransport: LiveTransport = {
       /* not supported */
     }
     return () => ch?.close()
+  },
+  onStatus(cb) {
+    cb("local")
+    return () => {}
   },
 }
