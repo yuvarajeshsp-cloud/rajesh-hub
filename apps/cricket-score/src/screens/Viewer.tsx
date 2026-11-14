@@ -6,6 +6,7 @@ import type { LiveSnapshot } from "../engine/score"
 import { live } from "../live"
 import { BallChip, EmptyBall } from "../components/bits"
 import { openInAppLink } from "../deep-link"
+import { rememberWatched } from "../watching"
 
 /** In a phone's browser: open this match in the installed app. In the app: go back to scoring. */
 function ViewerActions({ matchId }: { matchId: string }) {
@@ -45,6 +46,10 @@ function ago(ts: number, now: number) {
 /** What anyone with the link sees. No login, no install. */
 export function Viewer({ matchId }: { matchId: string }) {
   const snap = useLive(matchId)
+  // Keep it on Home's list, so it can be reopened without the link.
+  useEffect(() => {
+    void rememberWatched(matchId, snap)
+  }, [matchId, snap])
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 5000)

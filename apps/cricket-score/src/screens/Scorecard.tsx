@@ -1,5 +1,8 @@
 import { useState } from "react"
-import { cn, Tabs, TabsList, TabsTrigger } from "@rajesh-hub/ui"
+import { FileDown } from "lucide-react"
+import { toast } from "sonner"
+import { Button, cn, Tabs, TabsList, TabsTrigger } from "@rajesh-hub/ui"
+import { shareFile } from "@rajesh-hub/native"
 import type { Match } from "../engine/types"
 import { oversText, runRate, strikeRate, type MatchState } from "../engine/score"
 import { BallChip } from "../components/bits"
@@ -22,6 +25,7 @@ export function Scorecard({ match, state, onOpenPlayer }: { match: Match; state:
         </p>
         {state.result ? <p className="mt-1 font-semibold text-teal">{state.result}</p> : null}
         <WhatsAppButton text={scorecardText(match, state)} className="mt-3 h-11 w-full rounded-2xl" label="Share scorecard on WhatsApp" />
+        <PdfButton match={match} state={state} />
       </header>
 
       {state.innings.length > 1 ? (
@@ -154,5 +158,28 @@ export function Scorecard({ match, state, onOpenPlayer }: { match: Match; state:
         </section>
       ) : null}
     </div>
+  )
+}
+
+/** Full scorecard as a PDF: the share sheet on phones (WhatsApp, Drive, print), a download on computers. */
+function PdfButton({ match, state }: { match: Match; state: MatchState }) {
+  const [busy, setBusy] = useState(false)
+  const share = async () => {
+    setBusy(true)
+    try {
+      // Loaded on tap so the PDF library doesn't slow down opening the app.
+      const { scorecardPdf, scorecardFileName } = await import("../engine/scorecard-pdf")
+      const title = `${match.teamA} vs ${match.teamB} scorecard`
+      await shareFile(scorecardPdf(match, state), scorecardFileName(match), title, state.result ?? title)
+    } catch (e) {
+      toast.error(`Couldn't make the PDF: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Button variant="outline" className="mt-2 h-11 w-full rounded-2xl font-semibold" disabled={busy} onClick={() => void share()}>
+      <FileDown /> {busy ? "Making PDF…" : "Share scorecard as PDF"}
+    </Button>
   )
 }

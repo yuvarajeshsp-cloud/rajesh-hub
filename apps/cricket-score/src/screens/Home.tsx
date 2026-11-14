@@ -1,7 +1,8 @@
-import { ChevronRight, Plus, Radio, Trash2 } from "lucide-react"
+import { ChevronRight, Eye, Plus, Radio, Trash2 } from "lucide-react"
 import { Button, ModeToggle } from "@rajesh-hub/ui"
 import type { Match } from "../engine/types"
 import { computeMatch, oversText } from "../engine/score"
+import { forgetWatched, useWatched } from "../watching"
 
 export function Home({
   matches,
@@ -20,6 +21,8 @@ export function Home({
 }) {
   const sorted = [...matches].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const live = sorted.find((m) => m.id === currentId && !computeMatch(m).result)
+  // Matches opened from a shared link (not ones this phone is scoring).
+  const following = useWatched().filter((w) => !matches.some((m) => m.id === w.id))
 
   return (
     <div className="flex flex-col gap-5 pb-24">
@@ -47,6 +50,28 @@ export function Home({
       </button>
 
       {live ? <MatchRow match={live} live onOpen={onOpen} /> : null}
+
+      {following.length ? (
+        <section className="flex flex-col gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Matches you follow</p>
+          {following.map((w) => (
+            <div key={w.id} className="flex items-center gap-2 rounded-3xl bg-card p-4 ring-1 ring-border">
+              <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => (location.hash = `#/live/${w.id}`)}>
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-secondary text-brand-blue">
+                  <Eye className="size-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold">{w.title}</span>
+                  <span className="block truncate text-sm text-muted-foreground">{w.result ?? w.score}</span>
+                </span>
+              </button>
+              <Button variant="ghost" size="icon" aria-label={`Remove ${w.title}`} onClick={() => void forgetWatched(w.id)}>
+                <Trash2 className="size-4 text-muted-foreground" />
+              </Button>
+            </div>
+          ))}
+        </section>
+      ) : null}
 
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between">

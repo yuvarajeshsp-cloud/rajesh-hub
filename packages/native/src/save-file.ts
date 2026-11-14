@@ -69,3 +69,29 @@ export const saveFile = async (filename: string, content: string | Blob | Uint8A
     if (!String(e).toLowerCase().includes('cancel')) throw e;
   }
 };
+
+// Share a file the person can send straight to WhatsApp, email, Drive, a printer.
+//   App (Android/iOS): written to the cache, then the OS share sheet.
+//   Phone browsers that can share files (Chrome on Android, Safari on iOS): the browser's share sheet.
+//   Elsewhere (desktop): an ordinary download.
+// Ported from Shop-Manager lib/pdf shareFile (HUB-DOC-03).
+export const shareFile = async (blob: Blob, filename: string, title: string, text?: string): Promise<void> => {
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const { uri } = await Filesystem.writeFile({ path: filename, data: await blobToBase64(blob), directory: Directory.Cache });
+      await Share.share({ title, text, files: [uri], dialogTitle: title });
+      return;
+    }
+    const file = new File([blob], filename, { type: blob.type });
+    if (typeof navigator !== 'undefined' && navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ title, text, files: [file] });
+      return;
+    }
+  } catch (e) {
+    // Closing the share sheet without picking a target rejects; that's not an error.
+    const msg = String((e as Error)?.name ?? '') + String(e);
+    if (/cancel|AbortError/i.test(msg)) return;
+    throw e;
+  }
+  await saveFile(filename, blob, blob.type);
+};
