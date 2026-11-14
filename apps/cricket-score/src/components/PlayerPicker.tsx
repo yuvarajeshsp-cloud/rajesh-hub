@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { AlertTriangle, Check, Search, UserPlus, X } from "lucide-react"
+import { AlertTriangle, ArrowRightLeft, Check, Search, UserPlus, Users, X } from "lucide-react"
 import { Button, cn, Input } from "@rajesh-hub/ui"
 import type { Player } from "../engine/types"
 import { SectionLabel } from "./bits"
@@ -13,6 +13,17 @@ export interface PickResult {
   player: Player
   /** Not in the player list yet: the caller saves it. */
   isNew: boolean
+  /** Keep them in their other team too (a common player for both sides). */
+  common?: boolean
+}
+
+export interface PickWarning {
+  title: string
+  text: string
+  /** Main button, e.g. "Move to Tigers". */
+  confirm: string
+  /** Second button that picks them as a common player, e.g. "Make common to both teams". */
+  common?: string
 }
 
 /**
@@ -38,7 +49,7 @@ export function PlayerPicker({
   tagOf?: (p: Player) => string | undefined
   disabledReason?: (p: Player) => string | undefined
   /** Text of the warning to confirm before this pick, if any. */
-  warningOf?: (p: Player) => { title: string; text: string; confirm: string } | undefined
+  warningOf?: (p: Player) => PickWarning | undefined
   selected?: Set<string>
   onPick: (r: PickResult) => void
   newPlayer: (name: string, guest?: boolean) => Player
@@ -46,7 +57,7 @@ export function PlayerPicker({
   guestName?: string
 }) {
   const [q, setQ] = useState("")
-  const [pending, setPending] = useState<{ r: PickResult; w: { title: string; text: string; confirm: string } } | null>(null)
+  const [pending, setPending] = useState<{ r: PickResult; w: PickWarning } | null>(null)
 
   const shownIds = new Set(sections.flatMap((s) => s.players.map((p) => p.id)))
   const others = everyone.filter((p) => !p.guest && !shownIds.has(p.id)).sort((a, b) => a.name.localeCompare(b.name))
@@ -79,12 +90,9 @@ export function PlayerPicker({
             <p className="mt-1 text-sm text-muted-foreground">{pending.w.text}</p>
           </div>
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" className="h-14 flex-1 rounded-2xl" onClick={() => setPending(null)}>
-            Cancel
-          </Button>
+        <div className="flex flex-col gap-2">
           <Button
-            className="h-14 flex-[2] rounded-2xl font-bold"
+            className="h-14 rounded-2xl text-base font-bold"
             onClick={() => {
               const r = pending.r
               setPending(null)
@@ -92,7 +100,24 @@ export function PlayerPicker({
               onPick(r)
             }}
           >
-            {pending.w.confirm}
+            <ArrowRightLeft /> {pending.w.confirm}
+          </Button>
+          {pending.w.common ? (
+            <Button
+              variant="secondary"
+              className="h-14 rounded-2xl text-base font-bold"
+              onClick={() => {
+                const r = pending.r
+                setPending(null)
+                setQ("")
+                onPick({ ...r, common: true })
+              }}
+            >
+              <Users /> {pending.w.common}
+            </Button>
+          ) : null}
+          <Button variant="ghost" className="h-12 rounded-2xl" onClick={() => setPending(null)}>
+            Cancel
           </Button>
         </div>
       </div>

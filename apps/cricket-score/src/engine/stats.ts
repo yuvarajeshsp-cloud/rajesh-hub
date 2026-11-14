@@ -40,16 +40,24 @@ export interface CareerStats {
   recent: MatchPerformance[]
 }
 
-/** Which team the player is on in this match: their squad, or the side they batted or bowled for. */
-export function teamOf(match: Match, playerId: string): string | null {
-  for (const [team, ids] of Object.entries(match.squads)) if (ids.includes(playerId)) return team
+/** Every team the player is on in this match: their squads, or the sides they batted or bowled for. A common player is on both. */
+export function teamsOf(match: Match, playerId: string): string[] {
+  const teams = new Set<string>()
+  for (const [team, ids] of Object.entries(match.squads)) if (ids.includes(playerId)) teams.add(team)
   for (const inn of match.innings)
     for (const ev of inn.events) {
-      if (ev.type === "batter" && ev.id === playerId) return inn.batting
-      if (ev.type === "bowler" && ev.id === playerId) return inn.bowling
+      if (ev.type === "batter" && ev.id === playerId) teams.add(inn.batting)
+      if (ev.type === "bowler" && ev.id === playerId) teams.add(inn.bowling)
     }
-  return null
+  return [...teams]
 }
+
+export function teamOf(match: Match, playerId: string): string | null {
+  const t = teamsOf(match, playerId)
+  return t.length ? t.join(" & ") : null
+}
+
+export const isCommon = (match: Match, playerId: string) => teamsOf(match, playerId).length > 1
 
 export function careerStats(playerId: string, matches: Match[]): CareerStats {
   const c: CareerStats = {

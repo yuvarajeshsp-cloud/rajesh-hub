@@ -48,14 +48,15 @@ export function Setup({
 
   const name = (k: "A" | "B") => (k === "A" ? a : b)
   const other = (k: "A" | "B") => (k === "A" ? "B" : "A")
-  const toggle = (k: "A" | "B", p: Player, isNew: boolean) => {
+  const toggle = (k: "A" | "B", p: Player, isNew: boolean, common = false) => {
     if (isNew) setCreated((c) => [...c, p])
     setSquads((s) => {
       const o = other(k)
       if (s[k].some((x) => x.id === p.id)) return { ...s, [k]: s[k].filter((x) => x.id !== p.id) }
-      return { ...s, [k]: [...s[k], p], [o]: s[o].filter((x) => x.id !== p.id) }
+      return { ...s, [k]: [...s[k], p], [o]: common ? s[o] : s[o].filter((x) => x.id !== p.id) }
     })
   }
+  const inBoth = (id: string) => squads.A.some((x) => x.id === id) && squads.B.some((x) => x.id === id)
 
   return (
     <div className="flex flex-col gap-6 pb-32">
@@ -125,6 +126,7 @@ export function Setup({
                   {squads[k].map((p) => (
                     <span key={p.id} className="flex items-center gap-1 rounded-full bg-secondary py-1 pl-3 pr-1 text-sm font-medium">
                       {p.name}
+                      {inBoth(p.id) ? <span className="rounded-full bg-teal px-1.5 text-[10px] font-bold text-white">BOTH</span> : null}
                       <button type="button" aria-label={`Remove ${p.name}`} className="rounded-full p-1 text-muted-foreground" onClick={() => toggle(k, p, false)}>
                         <X className="size-3.5" />
                       </button>
@@ -149,14 +151,19 @@ export function Setup({
               sections={[{ title: `In ${name(adding)}`, players: squads[adding] }]}
               everyone={[...players, ...created]}
               selected={new Set(squads[adding].map((p) => p.id))}
-              tagOf={(p) => (squads[other(adding)].some((x) => x.id === p.id) ? `In ${name(other(adding))}` : undefined)}
+              tagOf={(p) => (inBoth(p.id) ? "Common player" : squads[other(adding)].some((x) => x.id === p.id) ? `In ${name(other(adding))}` : undefined)}
               warningOf={(p) =>
-                squads[other(adding)].some((x) => x.id === p.id)
-                  ? { title: `${p.name} is in ${name(other(adding))}`, text: `Move ${p.name} to ${name(adding)}?`, confirm: `Move to ${name(adding)}` }
+                squads[other(adding)].some((x) => x.id === p.id) && !squads[adding].some((x) => x.id === p.id)
+                  ? {
+                      title: `${p.name} is in ${name(other(adding))}`,
+                      text: `Move ${p.name} to ${name(adding)}, or make them a common player who can play for both teams.`,
+                      confirm: `Move to ${name(adding)}`,
+                      common: "Make common to both teams",
+                    }
                   : undefined
               }
               newPlayer={newPlayer}
-              onPick={(r) => toggle(adding, r.player, r.isNew)}
+              onPick={(r) => toggle(adding, r.player, r.isNew, r.common)}
             />
             <Button className="h-12 rounded-2xl font-bold" onClick={() => setAdding(null)}>
               Done

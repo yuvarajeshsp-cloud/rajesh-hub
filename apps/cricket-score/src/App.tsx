@@ -47,7 +47,7 @@ function applyPick(d: AppData, r: PickResult, team: string | null, ev: InningsEv
       squads = Object.fromEntries(
         Object.entries<string[]>({ [m.teamA]: [], [m.teamB]: [], ...m.squads }).map(([t, ids]) => [
           t,
-          t === team ? (ids.includes(r.player.id) ? ids : [...ids, r.player.id]) : ids.filter((x) => x !== r.player.id),
+          t === team ? (ids.includes(r.player.id) ? ids : [...ids, r.player.id]) : r.common ? ids : ids.filter((x) => x !== r.player.id),
         ]),
       )
     }

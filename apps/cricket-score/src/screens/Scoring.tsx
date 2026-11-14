@@ -3,7 +3,7 @@ import { ArrowLeftRight, MoreHorizontal, Radio, Trophy, Undo2, Zap } from "lucid
 import { Badge, Button, cn } from "@rajesh-hub/ui"
 import type { DismissalKind, Extra, InningsEvent, Match, Player } from "../engine/types"
 import { DISMISSALS, oversText, runRate, strikeRate, type MatchState } from "../engine/score"
-import { teamOf } from "../engine/stats"
+import { isCommon, teamsOf } from "../engine/stats"
 import { liveScoreText, scorecardText } from "../engine/share-text"
 import { BallChip, Choice, EmptyBall, PadButton, SectionLabel, Sheet } from "../components/bits"
 import { PlayerPicker, type PickResult } from "../components/PlayerPicker"
@@ -323,8 +323,9 @@ function WicketSheet({
           sections={[{ title: `${cur.bowling} fielders`, players: (match.squads[cur.bowling] ?? []).map(resolve) }]}
           everyone={players}
           tagOf={(p) => {
-            const t = teamOf(match, p.id)
-            return t && t !== cur.bowling ? `Plays for ${t} · substitute` : undefined
+            if (isCommon(match, p.id)) return "Common player"
+            const t = teamsOf(match, p.id)
+            return t.length && !t.includes(cur.bowling) ? `Plays for ${t[0]} · substitute` : undefined
           }}
           newPlayer={newPlayer}
           onPick={(r) => {
@@ -417,18 +418,21 @@ function PlayerSheet({ match, state, players, onPlayer, onUndo, canUndo }: Scori
       const bl = cur.bowlers.find((b) => b.id === p.id)
       if (bl) return `${oversText(bl.balls)}-${bl.maidens}-${bl.runs}-${bl.wickets}`
     }
-    const t = teamOf(match, p.id)
-    return t && t !== team ? `Plays for ${t}` : undefined
+    if (isCommon(match, p.id)) return "Common player"
+    const t = teamsOf(match, p.id)
+    return t.length && !t.includes(team) ? `Plays for ${t[0]}` : undefined
   }
   const warningOf = (p: Player) => {
-    if (teamOf(match, p.id) !== otherTeam) return undefined
+    const t = teamsOf(match, p.id)
+    if (!t.includes(otherTeam) || t.includes(team)) return undefined
     const playedFor = match.innings.some((inn) =>
       inn.events.some((ev) => (ev.type === "batter" || ev.type === "bowler") && ev.id === p.id),
     )
     return {
       title: `${p.name} plays for ${otherTeam}`,
-      text: `Move ${p.name} to ${team} and ${isBatter ? "send them in to bat" : "give them the over"}?${playedFor ? ` They have already played for ${otherTeam} in this match; those runs and wickets stay with ${otherTeam}.` : ""}`,
+      text: `Move ${p.name} to ${team}, or make them a common player who can play for both teams.${playedFor ? ` What they already did for ${otherTeam} in this match stays with ${otherTeam}.` : ""}`,
       confirm: `Move to ${team}`,
+      common: "Make common to both teams",
     }
   }
   const guestName = isBatter ? `Batter ${cur.batters.length + 1}` : `Bowler ${cur.bowlers.length + 1}`
