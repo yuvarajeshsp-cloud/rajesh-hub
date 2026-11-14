@@ -15,7 +15,8 @@ Live cricket scoring app. Viewers open a link to watch the score live, with no l
 | Supabase live broadcast code | Tested against the real project (publish, access rules, Realtime) |
 | Supabase project | Created: `cricket-score` in Intasys AI solutions, migration applied |
 | Hosting | Live on Cloudflare Pages: https://cricket-score-6k3.pages.dev |
-| Android / iOS build | Not started (Capacitor config exists: `com.rajesh.cricketscore`) |
+| Android app | Signed release APK downloadable at https://cricket-score-6k3.pages.dev/cricket-score.apk (no Play Store yet) |
+| iOS app | Built and signed with the free Apple ID; installed on Rajesh's iPhone via iphone-deployer (replaces BoxBook) |
 
 ## Run it
 
@@ -69,7 +70,11 @@ On the Home screen, **Load a demo match** adds 22 players and 2 matches: one fin
    npx wrangler@4 pages deploy dist --project-name cricket-score --branch main
    ```
 6. **Keep the project awake.** The hub's keep-awake job (`packages/supabase-kit/netlify`, HUB-OPS-02) is a Netlify function, so it needs a Netlify site, a Cloudflare Worker cron, or another scheduler to run it, so the free project doesn't pause after a week without traffic.
-7. **Later:** delete old `live_matches` rows (for example with pg_cron after 30 days), keep the screen awake while scoring, share the scorecard as an image, saved teams, Android build, ground (hotspot) mode, tournaments.
+7. **Native apps.** `android/` and `ios/` are Capacitor projects (`com.rajesh.cricketscore`).
+   - **Android release signing:** key `Cricket score app/keys/cricket-score-release.jks` with its passwords in `keys/keystore.properties` (outside git). Copy that properties file to `apps/cricket-score/android/keystore.properties` before a release build. **Back up the `keys/` folder**: every future update of the app must be signed with this same key, or phones will refuse to install it over the old one.
+   - Build: `npx vite build && npx cap sync android && cd android && ./gradlew assembleRelease` (set `ANDROID_HOME=~/Library/Android/sdk`). Bump `versionCode` in `android/app/build.gradle` for each release, then copy `app-release.apk` into the site upload as `cricket-score.apk` and redeploy Pages.
+   - **iOS:** free Apple ID (team `5YMC5H7PK6`), so no App Store/TestFlight and each install lasts 7 days. `iphone-deployer` (app id `cricket`, BoxBook turned off) rebuilds and reinstalls it weekly. Only 3 of Rajesh's own apps fit on the iPhone at once.
+8. **Later:** delete old `live_matches` rows (for example with pg_cron after 30 days), keep the screen awake while scoring, share the scorecard as an image, saved teams, Play Store / App Store listings, app icon and splash screen, ground (hotspot) mode, tournaments.
 
 ## Notes
 
