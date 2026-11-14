@@ -14,7 +14,7 @@ Live cricket scoring app. Viewers open a link to watch the score live, with no l
 | WhatsApp share (plain `wa.me` text links, no WhatsApp Business setup) | Done |
 | Supabase live broadcast code | Tested against the real project (publish, access rules, Realtime) |
 | Supabase project | Created: `cricket-score` in Intasys AI solutions, migration applied |
-| Netlify hosting | `netlify.toml` added; site not created |
+| Hosting | Live on Cloudflare Pages: https://cricket-score-6k3.pages.dev |
 | Android / iOS build | Not started (Capacitor config exists: `com.rajesh.cricketscore`) |
 
 ## Run it
@@ -62,8 +62,13 @@ On the Home screen, **Load a demo match** adds 22 players and 2 matches: one fin
 2. ~~Set up the database.~~ **Done:** migration applied. Security advisors report only expected items: `live_match_owners` has RLS on and no policies (intended, nobody may read it), and `publish_score` is a security definer function that `anon` can call (intended, it is the only write path).
 3. ~~Test the access rules.~~ **Done**, as `anon` in SQL and again through supabase-js with the publishable key: first publish claims the match, same secret updates it, a different secret fails with `not the scorer for this match`, a short secret fails with `invalid secret`, direct inserts and reading `live_match_owners` are denied, and a viewer subscription receives each update over Realtime. Test rows removed.
 4. ~~Configure the app.~~ **Done** locally: `apps/cricket-score/.env` (git-ignored) has the URL and the `sb_publishable_…` key. Typecheck and build pass.
-5. **Netlify.** Create the site with base directory `apps/cricket-score`, set the same variables plus `VITE_PUBLIC_URL` (the site's address, so phones share a link that works), deploy, then test with two phones.
-6. **Keep the project awake.** Add the hub's keep-awake job (`packages/supabase-kit/netlify`, HUB-OPS-02) so the free project doesn't pause.
+5. ~~Hosting.~~ **Done on Cloudflare Pages instead of Netlify** (Rajesh's choice): project `cricket-score` in the yuvarajeshsp@gmail.com Cloudflare account, live at **https://cricket-score-6k3.pages.dev** (the plain `cricket-score.pages.dev` name was taken). It is a direct-upload project (no Git connection), so env vars are baked in at build time from `.env`, which now also has `VITE_PUBLIC_URL=https://cricket-score-6k3.pages.dev`. Tested in two browser tabs: the scorer publishes, `#/live/<id>` loads the score and updates live without reloading. Still to do: try it on two real phones. `netlify.toml` is unused now.
+   To redeploy (Wrangler 4; run it from a folder that is *not* your home folder, or its `.wrangler` cache folder hides the login):
+   ```
+   cd apps/cricket-score && npx vite build
+   npx wrangler@4 pages deploy dist --project-name cricket-score --branch main
+   ```
+6. **Keep the project awake.** The hub's keep-awake job (`packages/supabase-kit/netlify`, HUB-OPS-02) is a Netlify function, so it needs a Netlify site, a Cloudflare Worker cron, or another scheduler to run it, so the free project doesn't pause after a week without traffic.
 7. **Later:** delete old `live_matches` rows (for example with pg_cron after 30 days), keep the screen awake while scoring, share the scorecard as an image, saved teams, Android build, ground (hotspot) mode, tournaments.
 
 ## Notes
