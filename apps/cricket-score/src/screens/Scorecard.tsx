@@ -3,8 +3,10 @@ import { cn, Tabs, TabsList, TabsTrigger } from "@rajesh-hub/ui"
 import type { Match } from "../engine/types"
 import { oversText, runRate, strikeRate, type MatchState } from "../engine/score"
 import { BallChip } from "../components/bits"
+import { WhatsAppButton } from "../components/WhatsAppButton"
+import { scorecardText } from "../engine/share-text"
 
-export function Scorecard({ match, state }: { match: Match; state: MatchState }) {
+export function Scorecard({ match, state, onOpenPlayer }: { match: Match; state: MatchState; onOpenPlayer: (id: string) => void }) {
   const [tab, setTab] = useState(String(state.innings.length - 1))
   const inn = state.innings[Number(tab)] ?? state.current
   if (!inn) return null
@@ -19,6 +21,7 @@ export function Scorecard({ match, state }: { match: Match; state: MatchState })
           {match.teamA} vs {match.teamB} · {match.overs} overs
         </p>
         {state.result ? <p className="mt-1 font-semibold text-teal">{state.result}</p> : null}
+        <WhatsAppButton text={scorecardText(match, state)} className="mt-3 h-11 w-full rounded-2xl" label="Share scorecard on WhatsApp" />
       </header>
 
       {state.innings.length > 1 ? (
@@ -53,13 +56,13 @@ export function Scorecard({ match, state }: { match: Match; state: MatchState })
           </thead>
           <tbody>
             {inn.batters.map((b) => (
-              <tr key={b.name} className="border-b last:border-0">
+              <tr key={b.id} className="border-b last:border-0">
                 <td className="px-4 py-2.5">
-                  <p className={cn("font-semibold", notOut.has(b.name) && "text-teal")}>
+                  <button type="button" onClick={() => onOpenPlayer(b.id)} className={cn("text-left font-semibold underline-offset-2 hover:underline", notOut.has(b.id) && "text-teal")}>
                     {b.name}
-                    {notOut.has(b.name) ? "*" : ""}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{b.out ?? (notOut.has(b.name) ? "not out" : "")}</p>
+                    {notOut.has(b.id) ? "*" : ""}
+                  </button>
+                  <p className="text-xs text-muted-foreground">{b.out ?? (notOut.has(b.id) ? "not out" : "")}</p>
                 </td>
                 <td className="px-1 text-right font-bold tabular-nums">{b.runs}</td>
                 <td className="px-1 text-right tabular-nums text-muted-foreground">{b.balls}</td>
@@ -95,8 +98,12 @@ export function Scorecard({ match, state }: { match: Match; state: MatchState })
           </thead>
           <tbody>
             {inn.bowlers.map((b) => (
-              <tr key={b.name} className="border-b last:border-0">
-                <td className="px-4 py-2.5 font-semibold">{b.name}</td>
+              <tr key={b.id} className="border-b last:border-0">
+                <td className="px-4 py-2.5">
+                  <button type="button" onClick={() => onOpenPlayer(b.id)} className="text-left font-semibold underline-offset-2 hover:underline">
+                    {b.name}
+                  </button>
+                </td>
                 <td className="px-1 text-right tabular-nums">{oversText(b.balls)}</td>
                 <td className="px-1 text-right tabular-nums">{b.maidens}</td>
                 <td className="px-1 text-right tabular-nums">{b.runs}</td>

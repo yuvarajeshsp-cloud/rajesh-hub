@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react"
 import QRCode from "qrcode"
-import { Check, Copy, Eye, Globe, MessageCircle, MonitorPlay, Smartphone, Wifi, X } from "lucide-react"
+import { Check, Copy, Eye, Globe, MonitorPlay, Smartphone, Wifi, X } from "lucide-react"
 import { Badge, Button, cn } from "@rajesh-hub/ui"
 import type { Match } from "../engine/types"
-import type { LiveSnapshot } from "../engine/score"
+import type { MatchState } from "../engine/score"
+import { liveScoreText } from "../engine/share-text"
+import { WhatsAppButton } from "../components/WhatsAppButton"
 import { SectionLabel } from "../components/bits"
 import { Viewer } from "./Viewer"
 
@@ -17,7 +19,7 @@ const MODES = [
   { key: "ground", icon: Wifi, title: "Ground (hotspot)", text: "Phones at the ground join your hotspot. No internet needed.", ready: false },
 ] as const
 
-export function Share({ match, snapshot }: { match: Match; snapshot: LiveSnapshot | null }) {
+export function Share({ match, state }: { match: Match; state: MatchState }) {
   const url = liveUrl(match.id)
   const [qr, setQr] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
@@ -37,9 +39,7 @@ export function Share({ match, snapshot }: { match: Match; snapshot: LiveSnapsho
     }
   }
 
-  const waText = snapshot
-    ? `🏏 ${snapshot.title}\n${snapshot.batting} ${snapshot.runs}/${snapshot.wickets} (${snapshot.overs})\nLive score: ${url}`
-    : `🏏 ${match.teamA} vs ${match.teamB} — live score: ${url}`
+  const waText = liveScoreText(match, state, url)
 
   return (
     <div className="flex flex-col gap-4 pb-24">
@@ -61,9 +61,7 @@ export function Share({ match, snapshot }: { match: Match; snapshot: LiveSnapsho
         </div>
         <p className="text-center text-xs text-muted-foreground">Scan to watch live</p>
         <div className="grid w-full grid-cols-2 gap-2">
-          <Button className="h-12 rounded-2xl font-semibold" onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(waText)}`, "_blank")}>
-            <MessageCircle /> WhatsApp
-          </Button>
+          <WhatsAppButton text={waText} className="h-12 rounded-2xl" />
           <Button variant="outline" className="h-12 rounded-2xl font-semibold" onClick={() => copy(url, "link")}>
             {copied === "link" ? <Check /> : <Copy />} {copied === "link" ? "Copied" : "Copy link"}
           </Button>

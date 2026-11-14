@@ -1,6 +1,7 @@
 import type { DismissalKind, Extra, Innings, InningsEvent, Match } from "./types"
 
 export interface BatterLine {
+  id: string
   name: string
   runs: number
   balls: number
@@ -8,9 +9,11 @@ export interface BatterLine {
   sixes: number
   /** Dismissal text, e.g. "b Bumrah". Undefined while not out. */
   out?: string
+  dismissal?: { kind: DismissalKind; bowler: string; fielder?: string }
 }
 
 export interface BowlerLine {
+  id: string
   name: string
   balls: number
   runs: number
@@ -25,6 +28,7 @@ export interface BallMark {
 }
 
 export interface OverLine {
+  /** Bowler's name. */
   bowler: string
   balls: BallMark[]
   runs: number
@@ -39,8 +43,9 @@ export interface InningsState {
   extras: { wd: number; nb: number; b: number; lb: number }
   batters: BatterLine[]
   bowlers: BowlerLine[]
-  /** [striker, non-striker]; null while waiting for a new batter. */
+  /** Player ids: [striker, non-striker]; null while waiting for a new batter. */
   crease: [string | null, string | null]
+  /** Player id of the current bowler. */
   bowler: string | null
   lastOverBowler: string | null
   overs: OverLine[]
@@ -104,7 +109,8 @@ export function ballMark(ev: Extract<InningsEvent, { type: "ball" }>): BallMark 
   return { label, tone }
 }
 
-export function computeInnings(inn: Innings, match: Pick<Match, "overs" | "playersPerSide">, target?: number): InningsState {
+export function computeInnings(inn: Innings, match: Pick<Match, "overs" | "playersPerSide" | "roster">, target?: number): InningsState {
+  const nameOf = (id: string) => match.roster[id] ?? id
   const s: InningsState = {
     batting: inn.batting,
     bowling: inn.bowling,
@@ -126,18 +132,18 @@ export function computeInnings(inn: Innings, match: Pick<Match, "overs" | "playe
   let overConceded = 0
   let current: OverLine | null = null
 
-  const batter = (name: string) => {
-    let b = s.batters.find((x) => x.name === name)
+  const batter = (id: string) => {
+    let b = s.batters.find((x) => x.id === id)
     if (!b) {
-      b = { name, runs: 0, balls: 0, fours: 0, sixes: 0 }
+      b = { id, name: nameOf(id), runs: 0, balls: 0, fours: 0, sixes: 0 }
       s.batters.push(b)
     }
     return b
   }
-  const bowlerLine = (name: string) => {
-    let b = s.bowlers.find((x) => x.name === name)
+  const bowlerLine = (id: string) => {
+    let b = s.bowlers.find((x) => x.id === id)
     if (!b) {
-      b = { name, balls: 0, runs: 0, wickets: 0, maidens: 0, dots: 0 }
+      b = { id, name: nameOf(id), balls: 0, runs: 0, wickets: 0, maidens: 0, dots: 0 }
       s.bowlers.push(b)
     }
     return b
@@ -148,9 +154,9 @@ export function computeInnings(inn: Innings, match: Pick<Match, "overs" | "playe
 
   for (const ev of inn.events) {
     if (ev.type === "batter") {
-      batter(ev.name)
-      if (s.crease[0] === null) s.crease[0] = ev.name
-      else if (s.crease[1] === null) s.crease[1] = ev.name
+      batter(ev.id)
+      if (s.crease[0] === null) s.crease[0] = ev.id
+      else if (s.crease[1] === null) s.crease[1] = ev.id
       continue
     }
     if (ev.type === "swap") {
@@ -158,9 +164,9 @@ export function computeInnings(inn: Innings, match: Pick<Match, "overs" | "playe
       continue
     }
     if (ev.type === "bowler") {
-      s.bowler = ev.name
-      bowlerLine(ev.name)
-      current = { bowler: ev.name, balls: [], runs: 0 }
+      s.bowler = ev.id
+      const bl = bowlerLine(ev.id)
+      current = { bowler: bl.name, balls: [], runs: 0 }
       s.overs.push(current)
       overConceded = 0
       continue
@@ -218,13 +224,15 @@ export function computeInnings(inn: Innings, match: Pick<Match, "overs" | "playe
     if (ev.runs % 2 === 1) swap()
 
     if (ev.wicket) {
-      const outName = ev.wicket.out === "striker" ? striker : nonStriker
+      const outId = ev.wicket.out === "striker" ? striker : nonStriker
       const info = DISMISSALS.find((d) => d.kind === ev.wicket!.kind)!
-      batter(outName).out = dismissalText(ev.wicket.kind, bowl.name, ev.wicket.fielder)
+      const outLine = batter(outId)
+      outLine.out = dismissalText(ev.wicket.kind, bowl.name, ev.wicket.fielder ? nameOf(ev.wicket.fielder) : undefined)
+      outLine.dismissal = { kind: ev.wicket.kind, bowler: bowl.id, fielder: ev.wicket.fielder }
       if (info.bowlerCredit) bowl.wickets++
       s.wickets++
-      s.fallOfWickets.push({ score: s.runs, wicket: s.wickets, batter: outName, over: oversText(s.legalBalls) })
-      s.crease = s.crease.map((n) => (n === outName ? null : n)) as InningsState["crease"]
+      s.fallOfWickets.push({ score: s.runs, wicket: s.wickets, batter: outLine.name, over: oversText(s.legalBalls) })
+      s.crease = s.crease.map((n) => (n === outId ? null : n)) as InningsState["crease"]
     }
 
     s.freeHit = ev.extra === "nb" || (s.freeHit && !legal)
@@ -312,7 +320,7 @@ export function toSnapshot(match: Match, st: MatchState): LiveSnapshot | null {
       ? `Need ${Math.max(0, st.target - cur.runs)} off ${ballsLeft} ball${ballsLeft === 1 ? "" : "s"}`
       : undefined
   const bowlerName = cur.bowler ?? cur.lastOverBowler
-  const bl = cur.bowlers.find((b) => b.name === bowlerName)
+  const bl = cur.bowlers.find((b) => b.id === bowlerName)
   const first = st.innings[0]
   return {
     matchId: match.id,
@@ -328,9 +336,9 @@ export function toSnapshot(match: Match, st: MatchState): LiveSnapshot | null {
     need,
     batters: cur.crease
       .filter((n): n is string => n !== null)
-      .map((n, i) => {
-        const b = cur.batters.find((x) => x.name === n)!
-        return { name: n, runs: b.runs, balls: b.balls, onStrike: i === 0 && cur.crease[0] === n }
+      .map((n) => {
+        const b = cur.batters.find((x) => x.id === n)!
+        return { name: b.name, runs: b.runs, balls: b.balls, onStrike: cur.crease[0] === n }
       }),
     bowler: bl ? { name: bl.name, figures: `${oversText(bl.balls)}-${bl.maidens}-${bl.runs}-${bl.wickets}` } : undefined,
     thisOver: cur.overs[cur.overs.length - 1]?.balls ?? [],

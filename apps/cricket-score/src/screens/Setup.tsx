@@ -1,8 +1,10 @@
 import { useState } from "react"
-import { ArrowLeft, Coins, Minus, Plus, Users } from "lucide-react"
-import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, Input, Textarea } from "@rajesh-hub/ui"
-import type { MatchSetup } from "../engine/types"
-import { Choice, SectionLabel } from "../components/bits"
+import { ArrowLeft, Coins, Minus, Plus, UserPlus, Users, X } from "lucide-react"
+import { Button, Input } from "@rajesh-hub/ui"
+import type { MatchSetup, Player } from "../engine/types"
+import { Choice, SectionLabel, Sheet } from "../components/bits"
+import { PlayerPicker } from "../components/PlayerPicker"
+import { newPlayer } from "../store"
 
 const OVER_PRESETS = [5, 6, 8, 10, 20, 50]
 
@@ -20,22 +22,40 @@ function Stepper({ value, onChange, min, max }: { value: number; onChange: (n: n
   )
 }
 
-export function Setup({ onCancel, onStart }: { onCancel: () => void; onStart: (s: MatchSetup) => void }) {
+export function Setup({
+  players,
+  onCancel,
+  onStart,
+}: {
+  players: Player[]
+  onCancel: () => void
+  /** newPlayers: added during setup, not saved yet. */
+  onStart: (s: MatchSetup, newPlayers: Player[]) => void
+}) {
   const [teamA, setTeamA] = useState("")
   const [teamB, setTeamB] = useState("")
   const [overs, setOvers] = useState(20)
-  const [players, setPlayers] = useState(11)
+  const [perSide, setPerSide] = useState(11)
   const [toss, setToss] = useState<"A" | "B" | null>(null)
   const [choice, setChoice] = useState<"bat" | "bowl" | null>(null)
-  const [squadA, setSquadA] = useState("")
-  const [squadB, setSquadB] = useState("")
+  const [squads, setSquads] = useState<{ A: Player[]; B: Player[] }>({ A: [], B: [] })
+  const [adding, setAdding] = useState<"A" | "B" | null>(null)
+  const [created, setCreated] = useState<Player[]>([])
 
   const a = teamA.trim() || "Team A"
   const b = teamB.trim() || "Team B"
   const ready = toss !== null && choice !== null && a !== b
 
-  const split = (t: string) =>
-    [...new Set(t.split(/[\n,]/).map((x) => x.trim()).filter(Boolean))]
+  const name = (k: "A" | "B") => (k === "A" ? a : b)
+  const other = (k: "A" | "B") => (k === "A" ? "B" : "A")
+  const toggle = (k: "A" | "B", p: Player, isNew: boolean) => {
+    if (isNew) setCreated((c) => [...c, p])
+    setSquads((s) => {
+      const o = other(k)
+      if (s[k].some((x) => x.id === p.id)) return { ...s, [k]: s[k].filter((x) => x.id !== p.id) }
+      return { ...s, [k]: [...s[k], p], [o]: s[o].filter((x) => x.id !== p.id) }
+    })
+  }
 
   return (
     <div className="flex flex-col gap-6 pb-32">
@@ -68,9 +88,9 @@ export function Setup({ onCancel, onStart }: { onCancel: () => void; onStart: (s
         <SectionLabel>Players per side</SectionLabel>
         <div className="flex items-center justify-between rounded-2xl bg-card p-3 ring-1 ring-border">
           <span className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Users className="size-4" /> All out at {players - 1} wickets
+            <Users className="size-4" /> All out at {perSide - 1} wickets
           </span>
-          <Stepper value={players} onChange={setPlayers} min={2} max={15} />
+          <Stepper value={perSide} onChange={setPerSide} min={2} max={15} />
         </div>
       </section>
 
@@ -86,31 +106,82 @@ export function Setup({ onCancel, onStart }: { onCancel: () => void; onStart: (s
         </div>
       </section>
 
-      <Collapsible>
-        <CollapsibleTrigger className="w-full rounded-2xl bg-card p-4 text-left ring-1 ring-border">
-          <span className="font-semibold">Player names</span>
-          <span className="block text-sm text-muted-foreground">Optional — add now for one-tap picking, or type names as they come in.</span>
-        </CollapsibleTrigger>
-        <CollapsibleContent className="mt-3 flex flex-col gap-3">
-          <Textarea rows={4} placeholder={`${a} players, one per line or comma separated`} value={squadA} onChange={(e) => setSquadA(e.target.value)} />
-          <Textarea rows={4} placeholder={`${b} players, one per line or comma separated`} value={squadB} onChange={(e) => setSquadB(e.target.value)} />
-        </CollapsibleContent>
-      </Collapsible>
+      <section>
+        <SectionLabel>Squads (optional)</SectionLabel>
+        <p className="-mt-1 mb-3 text-sm text-muted-foreground">Pick from saved players for one-tap scoring. You can still bring in anyone during the match.</p>
+        <div className="flex flex-col gap-3">
+          {(["A", "B"] as const).map((k) => (
+            <div key={k} className="rounded-2xl bg-card p-4 ring-1 ring-border">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">
+                  {name(k)} <span className="text-sm font-normal text-muted-foreground">· {squads[k].length}</span>
+                </span>
+                <Button size="sm" variant="secondary" className="rounded-full" onClick={() => setAdding(k)}>
+                  <UserPlus /> Add players
+                </Button>
+              </div>
+              {squads[k].length ? (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {squads[k].map((p) => (
+                    <span key={p.id} className="flex items-center gap-1 rounded-full bg-secondary py-1 pl-3 pr-1 text-sm font-medium">
+                      {p.name}
+                      <button type="button" aria-label={`Remove ${p.name}`} className="rounded-full p-1 text-muted-foreground" onClick={() => toggle(k, p, false)}>
+                        <X className="size-3.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <Sheet
+        open={adding !== null}
+        onOpenChange={(o) => !o && setAdding(null)}
+        title={adding ? `${name(adding)} squad` : ""}
+        description="Tap to add or remove. Tap Done when finished."
+      >
+        {adding ? (
+          <div className="flex flex-col gap-4">
+            <PlayerPicker
+              sections={[{ title: `In ${name(adding)}`, players: squads[adding] }]}
+              everyone={[...players, ...created]}
+              selected={new Set(squads[adding].map((p) => p.id))}
+              tagOf={(p) => (squads[other(adding)].some((x) => x.id === p.id) ? `In ${name(other(adding))}` : undefined)}
+              warningOf={(p) =>
+                squads[other(adding)].some((x) => x.id === p.id)
+                  ? { title: `${p.name} is in ${name(other(adding))}`, text: `Move ${p.name} to ${name(adding)}?`, confirm: `Move to ${name(adding)}` }
+                  : undefined
+              }
+              newPlayer={newPlayer}
+              onPick={(r) => toggle(adding, r.player, r.isNew)}
+            />
+            <Button className="h-12 rounded-2xl font-bold" onClick={() => setAdding(null)}>
+              Done
+            </Button>
+          </div>
+        ) : null}
+      </Sheet>
 
       <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/90 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur">
         <Button
           className="mx-auto flex h-14 w-full max-w-lg rounded-2xl text-lg font-bold"
           disabled={!ready}
           onClick={() =>
-            onStart({
-              teamA: a,
-              teamB: b,
-              overs,
-              playersPerSide: players,
-              tossWinner: toss === "A" ? a : b,
-              tossChoice: choice!,
-              squads: { [a]: split(squadA), [b]: split(squadB) },
-            })
+            onStart(
+              {
+                teamA: a,
+                teamB: b,
+                overs,
+                playersPerSide: perSide,
+                tossWinner: toss === "A" ? a : b,
+                tossChoice: choice!,
+                squads: { [a]: squads.A.map((p) => p.id), [b]: squads.B.map((p) => p.id) },
+              },
+              created.filter((c) => [...squads.A, ...squads.B].some((p) => p.id === c.id)),
+            )
           }
         >
           {ready ? "Start match" : a === b ? "Give the teams different names" : "Pick the toss result"}
