@@ -1,9 +1,35 @@
 import { useEffect, useState } from "react"
-import { Radio, Zap } from "lucide-react"
+import { ArrowLeft, Radio, Smartphone, Zap } from "lucide-react"
+import { Capacitor } from "@capacitor/core"
 import { cn } from "@rajesh-hub/ui"
 import type { LiveSnapshot } from "../engine/score"
 import { live } from "../live"
 import { BallChip, EmptyBall } from "../components/bits"
+import { openInAppLink } from "../deep-link"
+
+/** In a phone's browser: open this match in the installed app. In the app: go back to scoring. */
+function ViewerActions({ matchId }: { matchId: string }) {
+  if (Capacitor.isNativePlatform()) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          location.hash = ""
+        }}
+        className="inline-flex items-center gap-1.5 self-center rounded-full border px-4 py-2 text-sm font-semibold"
+      >
+        <ArrowLeft className="size-4" /> Back to scoring
+      </button>
+    )
+  }
+  const link = openInAppLink(matchId)
+  if (!link) return null
+  return (
+    <a href={link.href} className="inline-flex items-center gap-1.5 self-center rounded-full bg-brand-blue px-4 py-2 text-sm font-semibold text-white">
+      <Smartphone className="size-4" /> {link.label}
+    </a>
+  )
+}
 
 function useLive(matchId: string) {
   const [snap, setSnap] = useState<LiveSnapshot | null>(null)
@@ -31,6 +57,7 @@ export function Viewer({ matchId }: { matchId: string }) {
         <Radio className="size-10 animate-pulse text-brand-blue" />
         <p className="text-lg font-semibold">Waiting for the scorer…</p>
         <p className="max-w-xs text-sm text-muted-foreground">The score appears here as soon as the first ball is scored.</p>
+        <ViewerActions matchId={matchId} />
       </div>
     )
   }
@@ -106,7 +133,10 @@ export function Viewer({ matchId }: { matchId: string }) {
         ) : null}
       </section>
 
-      <p className="mt-auto pt-4 text-center text-xs text-muted-foreground">Updated {ago(snap.updatedAt, now)}</p>
+      <div className="mt-auto flex flex-col items-center gap-3 pt-4">
+        <ViewerActions matchId={matchId} />
+        <p className="text-center text-xs text-muted-foreground">Updated {ago(snap.updatedAt, now)}</p>
+      </div>
     </div>
   )
 }

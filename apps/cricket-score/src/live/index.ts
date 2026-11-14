@@ -15,8 +15,10 @@ export const live: LiveTransport = db ? supabaseTransport(db) : localTransport
 
 /** Where viewers open the score. Set VITE_PUBLIC_URL to the deployed site so links shared from the phone app work. */
 export function liveUrl(matchId: string, kind: "live" | "overlay" = "live") {
-  const base = (import.meta.env.VITE_PUBLIC_URL as string | undefined)?.replace(/\/$/, "") || `${location.origin}${location.pathname}`
-  return `${base}#/${kind}/${matchId}`
+  const site = (import.meta.env.VITE_PUBLIC_URL as string | undefined)?.replace(/\/$/, "")
+  // A real path (not #/live/...) so Android can hand the link to the installed app (App Links).
+  if (site) return `${site}/${kind}/${matchId}`
+  return `${location.origin}${location.pathname}#/${kind}/${matchId}`
 }
 
 export function newSecret(): string {
