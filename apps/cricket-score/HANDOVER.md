@@ -12,8 +12,8 @@ Live cricket scoring app. Viewers open a link to watch the score live, with no l
 | Scoring engine, all screens | Done and tested in a phone-sized browser |
 | Player profiles, any-player picks, move or make common across teams, retire not out / retired out | Done |
 | WhatsApp share (plain `wa.me` text links, no WhatsApp Business setup) | Done |
-| Supabase live broadcast code | Written and builds, but **not run against a real project yet** |
-| Supabase project | **Not created** (needs Rajesh's OK; see Next steps) |
+| Supabase live broadcast code | Tested against the real project (publish, access rules, Realtime) |
+| Supabase project | Created: `cricket-score` in Intasys AI solutions, migration applied |
 | Netlify hosting | `netlify.toml` added; site not created |
 | Android / iOS build | Not started (Capacitor config exists: `com.rajesh.cricketscore`) |
 
@@ -58,14 +58,10 @@ On the Home screen, **Load a demo match** adds 22 players and 2 matches: one fin
 
 ## Next steps
 
-1. **Create the Supabase project.** Rajesh has agreed to use Supabase. Get his explicit OK before creating it: the session's safety check blocked the first attempt. The org is `Paavai-Embroidery` (`wgnrawrhiyurthawcihc`), which already has one project, `Embroidery-Shop-Manager-DB`, so this uses the second free slot. Plan: name `cricket-score`, region `ap-south-1`.
-2. **Set up the database.** Apply the migration file above, then run the security advisors.
-3. **Test the access rules with SQL:**
-   - The first `publish_score` succeeds.
-   - A second call with the same secret updates the row.
-   - A call with a different secret fails with `not the scorer for this match`.
-   - Reading `live_match_owners` as `anon` returns nothing.
-4. **Configure the app.** Put the project URL and publishable/anon key into `.env` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`).
+1. ~~Create the Supabase project.~~ **Done 2026-11-14:** `cricket-score` (ref `lcqmmmblwhcwwwchycpe`, `ap-south-1`) in the **Intasys AI solutions** org (`vnordwtygyhmdpmzwobp`, free plan), at Rajesh's choice. URL `https://lcqmmmblwhcwwwchycpe.supabase.co`.
+2. ~~Set up the database.~~ **Done:** migration applied. Security advisors report only expected items: `live_match_owners` has RLS on and no policies (intended, nobody may read it), and `publish_score` is a security definer function that `anon` can call (intended, it is the only write path).
+3. ~~Test the access rules.~~ **Done**, as `anon` in SQL and again through supabase-js with the publishable key: first publish claims the match, same secret updates it, a different secret fails with `not the scorer for this match`, a short secret fails with `invalid secret`, direct inserts and reading `live_match_owners` are denied, and a viewer subscription receives each update over Realtime. Test rows removed.
+4. ~~Configure the app.~~ **Done** locally: `apps/cricket-score/.env` (git-ignored) has the URL and the `sb_publishable_…` key. Typecheck and build pass.
 5. **Netlify.** Create the site with base directory `apps/cricket-score`, set the same variables plus `VITE_PUBLIC_URL` (the site's address, so phones share a link that works), deploy, then test with two phones.
 6. **Keep the project awake.** Add the hub's keep-awake job (`packages/supabase-kit/netlify`, HUB-OPS-02) so the free project doesn't pause.
 7. **Later:** delete old `live_matches` rows (for example with pg_cron after 30 days), keep the screen awake while scoring, share the scorecard as an image, saved teams, Android build, ground (hotspot) mode, tournaments.
