@@ -1,0 +1,1216 @@
+//@version=6
+// PentaLock SMC v2: v1 plus optional filters for sideways markets (all off by default = v1 behaviour),
+// stop checked on the entry candle, and results split by grade and trend. See packages/trading/pine/README.md.
+indicator("PentaLock SMC v2", shorttitle = "PentaLock v2", overlay = true, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+
+// ── Inputs
+entryTf   = input.timeframe("5", "Entry timeframe", group = "Timeframes", display = display.none)
+autoHtf   = input.bool(true, "Structure timeframe from PentaLock pairs (15m→4H, 5m→1H, 1–3m→15m, 4H→D, D→W, W→M)", group = "Timeframes", display = display.none)
+htfManual = input.timeframe("60", "Structure timeframe (when auto is off)", group = "Timeframes", display = display.none)
+htf       = autoHtf ? (entryTf == "15" ? "240" : entryTf == "5" ? "60" : (entryTf == "1" or entryTf == "3") ? "15" : entryTf == "240" ? "D" : (entryTf == "D" or entryTf == "1D") ? "W" : (entryTf == "W" or entryTf == "1W") ? "M" : htfManual) : htfManual
+hideCtr   = input.bool(true, "Hide counter-trend signals", display = display.none)
+maxSet    = input.int(3, "Setups tracked at once per direction", minval = 1, maxval = 10, display = display.none)
+oneTrade  = input.bool(true, "One trade at a time (wait for SL/TP before a new entry)", display = display.none)
+histDays  = input.int(10, "Days of history to calculate (lower = faster)", minval = 1, maxval = 60, display = display.none)
+sessStr   = input.session("1200-2200", "Session (IST)", display = display.none)
+useSess   = input.bool(true, "Signals only in session", display = display.none)
+sweepMax  = input.int(4, "Sweep: close back within N candles", minval = 1, display = display.none)
+chochMax  = input.int(12, "CHoCH within N candles of sweep", minval = 2, display = display.none)
+fvgWait   = input.int(2, "FVG must form within N candles after CHoCH", minval = 0, display = display.none)
+fvgMinAtr = input.float(0.3, "Min FVG size (x ATR)", minval = 0, step = 0.05, display = display.none)
+obMode    = input.string("Body + stop-side wick", "Order block zone", options = ["Full candle", "Body", "Body + stop-side wick"], group = "Order block", display = display.none)
+obMaxAtr  = input.float(1.0, "Max order block height (x ATR)", minval = 0.1, step = 0.1, group = "Order block", display = display.none)
+retMax    = input.int(0, "Return to OB within N candles (0 = no limit, 1-day rule still applies)", minval = 0, group = "Order block", display = display.none)
+rr        = input.float(3.0, "Risk:Reward", minval = 0.5, step = 0.5, display = display.none)
+stopMode  = input.string("Sweep peak", "Stop placed beyond", options = ["Sweep peak", "Order block"], group = "Position", display = display.none)
+stopBuf   = input.float(0.1, "Stop buffer (x ATR)", minval = 0, step = 0.05, group = "Position", display = display.none)
+acct      = input.float(10000, "Account size ($)", group = "Position", display = display.none)
+riskPct   = input.float(1.0, "Risk per trade (%)", step = 0.25, group = "Position", display = display.none)
+unitsLot  = input.float(0, "Units per lot (0 = auto: forex 100000, gold 100, silver 5000, crypto 1)", minval = 0, group = "Position", display = display.none)
+maxLen    = input.int(300, "Max candles a trade stays open", minval = 10, group = "Position", display = display.none)
+posMin    = input.int(5, "Position box width (candles, grows if the trade lasts longer)", minval = 1, group = "Position", display = display.none)
+trLen     = input.int(3, "Trend swing size on structure timeframe (candles each side)", minval = 1, group = "Structure", display = display.none)
+showMS    = input.bool(true, "Show structure labels (HH HL LH LL)", group = "Structure", display = display.none)
+msLen     = input.int(3, "Structure label swing size (candles each side)", minval = 1, group = "Structure", display = display.none)
+msKeep    = input.int(8, "Structure labels to keep", minval = 2, group = "Structure", display = display.none)
+showMarks = input.bool(true, "Mark setups (QML, sweep, CHoCH, FVG, OB)", display = display.none)
+showDash  = input.bool(true, "Show dashboard", display = display.none)
+dashPos   = input.string("Top right", "Dashboard position", options = ["Top right", "Top left", "Bottom right", "Bottom left", "Middle right", "Middle left"], group = "Display", display = display.none)
+dashView  = input.string("Full", "Dashboard view", options = ["Full", "Compact", "Collapsed"], group = "Display", display = display.none)
+compact   = dashView == "Compact"
+dashColl  = dashView == "Collapsed"
+resRows   = input.string("Today", "Results rows", options = ["All periods", "Today", "This week", "Last week", "This month", "Last month", "All history", "None"], group = "Display", display = display.none)
+scanPos   = input.string("Bottom left", "Scanner table position", options = ["Top right", "Top left", "Bottom right", "Bottom left", "Middle right", "Middle left"], group = "Display", display = display.none)
+scanView  = input.string("Full", "Scanner view", options = ["Full", "Active only", "Collapsed"], group = "Display", display = display.none)
+scanOnly  = scanView == "Active only"
+scanColl  = scanView == "Collapsed"
+tblSize   = input.string("Small", "Table text size", options = ["Tiny", "Small", "Normal"], group = "Display", display = display.none)
+
+showScan  = input.bool(true, "Show watchlist scanner table", group = "Scanner", display = display.none)
+scanDays  = input.int(1, "Scanner: days of history to scan (lower = faster)", minval = 1, maxval = 30, group = "Scanner", display = display.none)
+sameFeed  = input.bool(false, "Use the chart's data feed for all scanner symbols", group = "Scanner", display = display.none)
+on1  = input.bool(true, "", inline = "s1", group = "Scanner", display = display.none)
+sy1  = input.symbol("OANDA:XAUUSD", "Symbol 1", inline = "s1", group = "Scanner", display = display.none)
+on2  = input.bool(true, "", inline = "s2", group = "Scanner", display = display.none)
+sy2  = input.symbol("OANDA:EURUSD", "Symbol 2", inline = "s2", group = "Scanner", display = display.none)
+on3  = input.bool(true, "", inline = "s3", group = "Scanner", display = display.none)
+sy3  = input.symbol("OANDA:GBPUSD", "Symbol 3", inline = "s3", group = "Scanner", display = display.none)
+on4  = input.bool(true, "", inline = "s4", group = "Scanner", display = display.none)
+sy4  = input.symbol("OANDA:AUDUSD", "Symbol 4", inline = "s4", group = "Scanner", display = display.none)
+on5  = input.bool(false, "", inline = "s5", group = "Scanner", display = display.none)
+sy5  = input.symbol("OANDA:NZDUSD", "Symbol 5", inline = "s5", group = "Scanner", display = display.none)
+on6  = input.bool(false, "", inline = "s6", group = "Scanner", display = display.none)
+sy6  = input.symbol("OANDA:USDCAD", "Symbol 6", inline = "s6", group = "Scanner", display = display.none)
+on7  = input.bool(false, "", inline = "s7", group = "Scanner", display = display.none)
+sy7  = input.symbol("OANDA:USDCHF", "Symbol 7", inline = "s7", group = "Scanner", display = display.none)
+on8  = input.bool(false, "", inline = "s8", group = "Scanner", display = display.none)
+sy8  = input.symbol("OANDA:USDJPY", "Symbol 8", inline = "s8", group = "Scanner", display = display.none)
+on9  = input.bool(false, "", inline = "s9", group = "Scanner", display = display.none)
+sy9  = input.symbol("OANDA:GBPJPY", "Symbol 9", inline = "s9", group = "Scanner", display = display.none)
+on10 = input.bool(false, "", inline = "s10", group = "Scanner", display = display.none)
+sy10 = input.symbol("BITSTAMP:BTCUSD", "Symbol 10", inline = "s10", group = "Scanner", display = display.none)
+on11 = input.bool(false, "", inline = "s11", group = "Scanner", display = display.none)
+sy11 = input.symbol("OANDA:XAGUSD", "Symbol 11", inline = "s11", group = "Scanner", display = display.none)
+on12 = input.bool(false, "", inline = "s12", group = "Scanner", display = display.none)
+sy12 = input.symbol("OANDA:EURJPY", "Symbol 12", inline = "s12", group = "Scanner", display = display.none)
+
+alertFmt  = input.string("Text", "Alert format", options = ["Text", "JSON", "Feed"], group = "Alerts / MT5 bridge", tooltip = "Text: readable alerts, same as before. Feed: no alerts; the PentaLock reader on this PC takes the signals from this chart. JSON: one JSON object per alert() call for the MT5 bridge webhook (WAIT_OB, ENTRY, CLOSED). Watchlist scanner alerts are not sent in JSON mode.", display = display.none)
+jsonMode  = alertFmt == "JSON" or alertFmt == "Feed"   // both build the same JSON; emit() decides where it goes
+feedMode  = alertFmt == "Feed"
+bridgeSec = input.string("", "Bridge secret", group = "Alerts / MT5 bridge", tooltip = "Must match TV_WEBHOOK_SECRET in Supabase. Never share a chart or published script with this filled in.", display = display.none)
+
+// ── v2 filters (each one off = same as v1). Turn on one at a time and compare the results rows.
+grpF       = "v2 filters (off = v1 behaviour)"
+useLiq     = input.bool(false, "Sweep must take the high/low of the last N candles", inline = "liq", group = grpF, display = display.none)
+liqLen     = input.int(20, "N", minval = 3, inline = "liq", group = grpF, display = display.none)
+useDisp    = input.bool(false, "CHoCH candle body at least (x ATR)", inline = "disp", group = grpF, display = display.none)
+dispAtr    = input.float(1.0, "", minval = 0, step = 0.1, inline = "disp", group = grpF, display = display.none)
+useIfvgRec = input.bool(false, "A+ IFVG must be from the last N candles before the sweep", inline = "ifvg", group = grpF, display = display.none)
+ifvgLook   = input.int(20, "N", minval = 1, inline = "ifvg", group = grpF, display = display.none)
+useChop    = input.bool(false, "Skip entries when Choppiness Index (14) above", inline = "chop", group = grpF, display = display.none)
+chopMax    = input.float(61.8, "", minval = 0, maxval = 100, step = 0.5, inline = "chop", group = grpF, display = display.none)
+useAdx     = input.bool(false, "Skip entries when ADX (14) below", inline = "adx", group = grpF, display = display.none)
+adxMin     = input.float(20, "", minval = 0, step = 1, inline = "adx", group = grpF, display = display.none)
+proOnly    = input.bool(false, "Pro-trend only (also skip 'Trend unclear')", group = grpF, display = display.none)
+aPlusOnly  = input.bool(false, "Take A+ entries only", group = grpF, display = display.none)
+useMinSl   = input.bool(false, "Min stop distance (x ATR)", inline = "msl", group = grpF, display = display.none)
+minSlAtr   = input.float(1.0, "", minval = 0.1, step = 0.1, inline = "msl", group = grpF, display = display.none)
+minSlMode  = input.string("Widen stop", "When the stop is tighter", options = ["Widen stop", "Skip trade"], group = grpF, display = display.none)
+useDayStop = input.bool(false, "Stop for the day after N losses (IST day)", inline = "day", group = grpF, display = display.none)
+maxLossDay = input.int(2, "N", minval = 1, inline = "day", group = grpF, display = display.none)
+showSplit  = input.bool(true, "Show results by grade and trend (all history)", group = "Display", display = display.none)
+
+// Choppiness Index (100 = flat, 0 = straight trend) and ADX for a symbol's current chart
+chopIdx() =>
+    rng = ta.highest(high, 14) - ta.lowest(low, 14)
+    rng > 0 ? 100 * math.log10(math.sum(ta.atr(1), 14) / rng) / math.log10(14) : 100.0
+adxVal() =>
+    [diP, diM, ax] = ta.dmi(14, 14)
+    ax
+// true when the market filter says "sideways: skip"
+regimeBad(float ch, float ax) =>
+    (useChop and ch > chopMax) or (useAdx and ax < adxMin)
+// Stop at least minSlAtr x ATR from the entry. Returns the (possibly wider) stop.
+widenStop(int dir, float e, float st, float a) =>
+    useMinSl and minSlMode == "Widen stop" and math.abs(e - st) < minSlAtr * a ? e - dir * minSlAtr * a : st
+// true when the stop is too tight and the trade should be skipped
+tightSkip(float e, float st, float a) =>
+    useMinSl and minSlMode == "Skip trade" and math.abs(e - st) < minSlAtr * a
+
+atr    = ta.atr(14)
+chop   = chopIdx()
+adx    = adxVal()
+sideways = regimeBad(chop, adx)
+hiN    = ta.highest(high, liqLen)
+loN    = ta.lowest(low, liqLen)
+inSess = not na(time(timeframe.period, sessStr, "Asia/Kolkata"))
+sessOK = not useSess or inSess
+boxLen = retMax > 0 ? retMax : 30   // how far zone boxes extend to the right
+onEntry = timeframe.in_seconds(timeframe.period) == timeframe.in_seconds(entryTf)   // setups and drawings only on the entry timeframe
+
+// ── Higher-timeframe trend from body-close breaks of swings (1 up, -1 down, 0 unknown)
+htfTrend(int len) =>
+    var int   tr = 0
+    var float h  = na
+    var float l  = na
+    p1 = ta.pivothigh(high, len, len)
+    p2 = ta.pivotlow(low, len, len)
+    if not na(p1)
+        h := p1
+    if not na(p2)
+        l := p2
+    if not na(h) and close > h
+        tr := 1
+        h  := na
+    if not na(l) and close < l
+        tr := -1
+        l  := na
+    tr
+trend = request.security(syminfo.tickerid, htf, htfTrend(trLen)[1], lookahead = barmerge.lookahead_on)
+
+// ── Three-candle fractals on the entry chart (used for sweeps and CHoCH)
+ph = ta.pivothigh(high, 1, 1)
+pl = ta.pivotlow(low, 1, 1)
+var float lastPH = na
+var float prevPH = na
+var float lastPL = na
+var float prevPL = na
+var int lastPHBar = na
+var int prevPHBar = na
+var int lastPLBar = na
+var int prevPLBar = na
+newPH = not na(ph)
+newPL = not na(pl)
+if newPH
+    prevPH    := lastPH
+    prevPHBar := lastPHBar
+    lastPH    := ph
+    lastPHBar := bar_index - 1
+if newPL
+    prevPL    := lastPL
+    prevPLBar := lastPLBar
+    lastPL    := pl
+    lastPLBar := bar_index - 1
+
+// ── Structure labels on bigger swings (green = bullish HH/HL, red = bearish LH/LL)
+sph = ta.pivothigh(high, msLen, msLen)
+spl = ta.pivotlow(low, msLen, msLen)
+var float lastSH = na
+var float lastSL = na
+var array<label> msLabels = array.new<label>()
+if not na(sph)
+    if showMS
+        txtH = na(lastSH) ? "H" : sph > lastSH ? "HH" : "LH"
+        array.push(msLabels, label.new(bar_index - msLen, sph, txtH, style = label.style_none, textcolor = txtH == "HH" ? color.teal : txtH == "LH" ? color.red : color.gray, size = size.small, yloc = yloc.abovebar))
+    lastSH := sph
+if not na(spl)
+    if showMS
+        txtL = na(lastSL) ? "L" : spl > lastSL ? "HL" : "LL"
+        array.push(msLabels, label.new(bar_index - msLen, spl, txtL, style = label.style_none, textcolor = txtL == "HL" ? color.teal : txtL == "LL" ? color.red : color.gray, size = size.small, yloc = yloc.belowbar))
+    lastSL := spl
+while array.size(msLabels) > msKeep
+    label.delete(array.shift(msLabels))
+
+// ── Fair value gaps (volume candles)
+bullFvg = low > high[2] and low - high[2] >= fvgMinAtr * atr
+bearFvg = high < low[2] and low[2] - high >= fvgMinAtr * atr
+fvgOffS = bearFvg ? 0 : 1
+fvgOffL = bullFvg ? 0 : 1
+fvgNowS = bearFvg or bearFvg[1]
+fvgNowL = bullFvg or bullFvg[1]
+var float bullTop = na
+var float bullBot = na
+var float bearTop = na
+var float bearBot = na
+var int   bullBar = na   // bar where the last bullish FVG started
+var int   bearBar = na   // bar where the last bearish FVG started
+
+// ── Drawing helpers
+clearDraw(array<line> ls, array<label> lb, array<box> bx) =>
+    for l in ls
+        line.delete(l)
+    for l in lb
+        label.delete(l)
+    for b in bx
+        box.delete(b)
+    array.clear(ls)
+    array.clear(lb)
+    array.clear(bx)
+
+tag(int x, float y, string txt, color col, bool up) =>
+    label.new(x, y, txt, style = up ? label.style_label_down : label.style_label_up, color = color.new(col, 10), textcolor = color.white, size = size.small)
+
+trendType(int dir) =>
+    trend == dir ? "Pro-trend" : trend == -dir ? "Counter-trend ⚠️" : "Trend unclear"
+
+// Money format: +$1,234.50 / -$300
+fmtMoney(float v) =>
+    (v >= 0 ? "+$" : "-$") + str.tostring(math.abs(v), "#,##0.##")
+
+// Readable timeframe: "60" → "1H", "5" → "5m"
+tfTxt(string tf) =>
+    tf == "60" ? "1H" : tf == "120" ? "2H" : tf == "240" ? "4H" : tf == "1" ? "1m" : tf == "3" ? "3m" : tf == "5" ? "5m" : tf == "15" ? "15m" : tf == "30" ? "30m" : tf
+
+// Calendar day in IST, e.g. 20261130 (chart side)
+istDay(int t) =>
+    year(t, "Asia/Kolkata") * 10000 + month(t, "Asia/Kolkata") * 100 + dayofmonth(t, "Asia/Kolkata")
+
+// ── JSON alerts for the MT5 bridge (schema v1, see docs/SCHEMA.md)
+// Setup id: symbol + sweep bar time + side. Fixed from the sweep on, so WAIT_OB, ENTRY and CLOSED share it.
+setupId(int dir, int sTime) =>
+    syminfo.ticker + "-" + str.tostring(sTime, "#") + "-" + (dir == 1 ? "BUY" : "SELL")
+jEsc(string v) =>
+    str.replace_all(str.replace_all(v, "\\", "\\\\"), '"', '\\"')
+jStr(string k, string v) =>
+    ',"' + k + '":"' + jEsc(v) + '"'
+jPx(string k, float v) =>   // price rounded to the symbol's tick; na becomes null
+    ',"' + k + '":' + (na(v) ? "null" : str.tostring(v, format.mintick))
+jNum(string k, float v, string fmt) =>
+    ',"' + k + '":' + (na(v) ? "null" : str.tostring(v, fmt))
+// Feed mode keeps the latest events here for the reader; they are drawn as invisible table cells at the end.
+var array<string> outbox = array.new<string>()
+emit(string j) =>
+    if feedMode and barstate.isconfirmed   // closed candles only, never a setup that could still disappear
+        array.push(outbox, j)
+    if array.size(outbox) > 20
+        array.shift(outbox)
+    if not feedMode
+        alert(j, alert.freq_once_per_bar_close)
+trendCode(int dir) =>
+    trend == dir ? "Pro-trend" : trend == -dir ? "Counter-trend" : "Unclear"
+// Fields every event carries. Close the object with + "}".
+jHead(string ev, string sid, int dir, bool ap) =>
+    '{"v":1' + jStr("secret", feedMode ? "" : bridgeSec) + jStr("id", sid) + jStr("event", ev) + jStr("symbol", syminfo.ticker) + jStr("tv_ticker", syminfo.prefix + ":" + syminfo.ticker) + jStr("side", dir == 1 ? "BUY" : "SELL") + jStr("grade", ap ? "A+" : "OK") + jStr("trend", trendCode(dir)) + jStr("tf", timeframe.period) + jNum("time", feedMode ? time_close : timenow, "#") + jNum("bar_time", time, "#")
+// CLOSED: reason TP | SL | TIMEOUT (trade) or INVALIDATED (setup died before entry)
+sendClosed(string sid, int dir, bool ap, string reason, float exitPx, string note) =>
+    if jsonMode
+        emit(jHead("CLOSED", sid, dir, ap) + jStr("reason", reason) + jPx("exit_price", exitPx) + jStr("note", note) + "}")
+// A setup that already sent WAIT_OB is going away without an entry
+cancelSetup(int dir, int sTime, int stage, bool ap, string note) =>
+    if stage == 3
+        sendClosed(setupId(dir, sTime), dir, ap, "INVALIDATED", na, note)
+
+// ── One setup. stage: 1 sweep pending close-back, 2 waiting CHoCH / volume candle, 3 waiting return to OB
+type Setup
+    int          dir
+    int          stage
+    float        qml
+    float        peak
+    float        ext   // opposite extreme since the sweep (for premium/discount)
+    int          sTime // time the sweep was detected
+    int          sweepBar
+    int          breakBar
+    int          chochBar
+    int          chochTime
+    float        obTop
+    float        obBot
+    bool         aPlus
+    string       note
+    array<line>  lns
+    array<label> lbs
+    array<box>   bxs
+
+// ── One open trade (position tool)
+type Trade
+    int   dir
+    float e
+    float s
+    float t
+    int   oBar
+    box   tpB
+    box   slB
+    line  enL
+    label inf
+    bool  ap
+    string sid   // setup id, for the CLOSED alert
+    int   tr     // structure trend at entry (1 up, -1 down, 0 unclear)
+
+var array<Setup> shorts = array.new<Setup>()
+var array<Setup> longs  = array.new<Setup>()
+var array<Trade> trades = array.new<Trade>()
+// Results by period. Layout: [short wins, short losses, short R, long wins, long losses, long R]
+var array<float> stAll = array.new<float>(6, 0)
+var array<float> stWk  = array.new<float>(6, 0)
+var array<float> stLW  = array.new<float>(6, 0)
+var array<float> stMo  = array.new<float>(6, 0)
+var array<float> stLM  = array.new<float>(6, 0)
+var array<float> stDy  = array.new<float>(6, 0)   // today (IST)
+// v2 splits over all history. Layout: [A+ / pro-trend wins, losses, R, OK / other wins, losses, R]
+var array<float> stGrade = array.new<float>(6, 0)
+var array<float> stTrend = array.new<float>(6, 0)
+if istDay(time) != istDay(time[1])
+    stDy := array.new<float>(6, 0)
+if timeframe.change("W")
+    stLW := array.copy(stWk)
+    stWk := array.new<float>(6, 0)
+if timeframe.change("M")
+    stLM := array.copy(stMo)
+    stMo := array.new<float>(6, 0)
+addStat(array<float> a, int b0, bool win, float r) =>
+    k = b0 + (win ? 0 : 1)
+    array.set(a, k, array.get(a, k) + 1)
+    array.set(a, b0 + 2, array.get(a, b0 + 2) + r)
+
+// ── Long / short position tool, styled like TradingView's
+openTrade(int dir, float e, float s, float t, bool ap, string sid) =>
+    profitCol = color.rgb(8, 153, 129)
+    lossCol   = color.rgb(242, 54, 69)
+    riskAmt   = acct * riskPct / 100
+    dist      = math.abs(e - s)
+    units     = dist > 0 ? riskAmt / (dist * syminfo.pointvalue) : na
+    uL        = unitsLot > 0 ? unitsLot : str.contains(syminfo.ticker, "XAU") ? 100 : str.contains(syminfo.ticker, "XAG") ? 5000 : syminfo.type == "crypto" ? 1 : 100000
+    lots      = units / uL
+    tpPct     = math.abs(t - e) / e * 100
+    slPct     = math.abs(s - e) / e * 100
+    tpB = box.new(bar_index, math.max(e, t), bar_index + posMin, math.min(e, t), border_color = color.new(profitCol, 100), bgcolor = color.new(profitCol, 75), text = "Target: " + str.tostring(t, format.mintick) + "  (" + str.tostring(tpPct, "#.##") + "%)", text_color = color.white, text_size = size.small, text_valign = dir == 1 ? text.align_top : text.align_bottom)
+    slB = box.new(bar_index, math.max(e, s), bar_index + posMin, math.min(e, s), border_color = color.new(lossCol, 100), bgcolor = color.new(lossCol, 75), text = "Stop: " + str.tostring(s, format.mintick) + "  (" + str.tostring(slPct, "#.##") + "%)", text_color = color.white, text_size = size.small, text_valign = dir == 1 ? text.align_bottom : text.align_top)
+    enL = line.new(bar_index, e, bar_index + posMin, e, color = color.gray, width = 1)
+    inf = label.new(bar_index, dir == -1 ? math.max(e, s) + 0.5 * atr : math.min(e, s) - 0.5 * atr, (dir == 1 ? "LONG " : "SHORT ") + (ap ? "A+" : "OK") + " · " + trendType(dir) + "\nEntry: " + str.tostring(e, format.mintick) + "\nQty: " + str.tostring(lots, "#.##") + " lots · Risk $" + str.tostring(riskAmt, "#.##") + "\nRisk/Reward Ratio: " + str.tostring(rr) + "\nOpen", style = dir == -1 ? label.style_label_down : label.style_label_up, color = color.new(color.gray, 10), textcolor = color.white, size = size.small)
+    array.push(trades, Trade.new(dir = dir, e = e, s = s, t = t, oBar = bar_index, tpB = tpB, slB = slB, enL = enL, inf = inf, ap = ap, sid = sid, tr = trend))
+    if jsonMode
+        emit(jHead("ENTRY", sid, dir, ap) + jPx("entry", e) + jPx("sl", s) + jPx("tp", t) + jNum("rr", rr, "#.##") + jNum("risk_pct", riskPct, "#.##") + jNum("lots_hint", lots, "#.##") + "}")
+    else
+        alert("PentaLock " + syminfo.ticker + " " + (dir == 1 ? "LONG" : "SHORT") + " · " + (ap ? "A+" : "OK") + " ENTRY · " + trendType(dir) + " · " + tfTxt(timeframe.period) + " | Entry " + str.tostring(e, format.mintick) + " · SL " + str.tostring(s, format.mintick) + " · TP " + str.tostring(t, format.mintick) + " · " + str.tostring(lots, "#.##") + " lots", alert.freq_once_per_bar_close)
+
+// ── Advance one setup by one candle. Returns [signal, failed, entry, stop, target]
+step(Setup s) =>
+    int  dir  = s.dir
+    col       = dir == -1 ? color.red : color.green
+    bool sig  = false
+    bool fail = false
+    float e   = na
+    float st  = na
+    float t   = na
+    fOff = dir == -1 ? fvgOffS : fvgOffL
+    fNow = dir == -1 ? fvgNowS : fvgNowL
+    fA   = dir == -1 ? low[2 + fOff] : low[fOff]
+    fB   = dir == -1 ? high[fOff] : high[2 + fOff]
+    // Track the opposite extreme until the order block is marked (dealing range for premium/discount)
+    if s.stage < 3
+        s.ext := dir == -1 ? math.min(s.ext, low) : math.max(s.ext, high)
+    // Track the sweep peak until the CHoCH
+    if (s.stage == 1 or s.stage == 2) and na(s.breakBar)
+        s.peak := dir == -1 ? math.max(s.peak, high) : math.min(s.peak, low)
+    // One-day rule: setups expire at IST midnight (same rule as the scanner)
+    if istDay(s.sTime) != istDay(time)
+        fail   := true
+        s.note := "Expired: new day"
+    // Phase 1: sweep must close back inside the QML in time
+    if s.stage == 1
+        if dir == -1 ? close < s.qml : close > s.qml
+            s.stage := 2
+            s.note  := "Sweep done"
+        else if bar_index - s.sweepBar >= sweepMax
+            fail   := true
+            s.note := "Sweep failed: held beyond QML"
+    // Phase 2a: CHoCH = body close through the last opposite fractal
+    if s.stage == 2 and na(s.breakBar) and not fail
+        level    = dir == -1 ? lastPL : lastPH
+        levelBar = dir == -1 ? lastPLBar : lastPHBar
+        if not na(level) and (dir == -1 ? close < level : close > level) and (not useDisp or math.abs(close - open) >= dispAtr * atr)
+            s.breakBar := bar_index
+            s.note     := "CHoCH done: waiting volume candle"
+            if showMarks
+                array.push(s.lns, line.new(levelBar, level, bar_index, level, color = col, width = 2))
+                array.push(s.lbs, tag(bar_index, level, "CHoCH", col, dir == 1))
+        else if bar_index - s.sweepBar > chochMax
+            fail   := true
+            s.note := "Reversal too slow (curved)"
+    // Phase 2b: volume candle (FVG) after the CHoCH, then the order block
+    if s.stage == 2 and not na(s.breakBar) and not fail
+        if fNow
+            int found = na
+            for i = 1 + fOff to 10
+                if dir == -1 ? close[i] > open[i] : close[i] < open[i]
+                    found := i
+                    break
+            if na(found)
+                fail   := true
+                s.note := "No order block found"
+            else
+                hiF  = high[found]
+                loF  = low[found]
+                bTop = math.max(open[found], close[found])
+                bBot = math.min(open[found], close[found])
+                float zTop = dir == -1 ? (obMode == "Body" ? bTop : hiF) : (obMode == "Full candle" ? hiF : bTop)
+                float zBot = dir == -1 ? (obMode == "Full candle" ? loF : bBot) : (obMode == "Body" ? bBot : loF)
+                if zTop - zBot > obMaxAtr * atr
+                    if dir == -1
+                        zBot := zTop - obMaxAtr * atr
+                    else
+                        zTop := zBot + obMaxAtr * atr
+                s.obTop     := zTop
+                s.obBot     := zBot
+                ifvg         = dir == -1 ? (not na(bullBot) and close < bullBot and (not useIfvgRec or bullBar >= s.sweepBar - ifvgLook)) : (not na(bearTop) and close > bearTop and (not useIfvgRec or bearBar >= s.sweepBar - ifvgLook))
+                pdMid        = (s.peak + s.ext) / 2
+                inPD         = dir == 1 ? zTop <= pdMid : zBot >= pdMid   // long OB in discount, short OB in premium
+                s.aPlus     := ifvg and s.breakBar - s.sweepBar <= sweepMax + 1 and trend == dir and inPD   // A+ only when pro-trend and in premium/discount
+                s.chochBar  := bar_index
+                s.chochTime := time
+                s.stage     := 3
+                s.note      := "OB marked: waiting for return"
+                if jsonMode
+                    // Planned levels if price returns now (ENTRY recalculates them with that candle's ATR and open)
+                    pE    = dir == -1 ? zBot : zTop
+                    pBase = stopMode == "Sweep peak" ? (dir == -1 ? math.max(s.peak, zTop) : math.min(s.peak, zBot)) : (dir == -1 ? zTop : zBot)
+                    pSl   = widenStop(dir, pE, dir == -1 ? pBase + stopBuf * atr : pBase - stopBuf * atr, atr)
+                    pTp   = pE + dir * rr * math.abs(pE - pSl)
+                    emit(jHead("WAIT_OB", setupId(dir, s.sTime), dir, s.aPlus) + jPx("ob_top", zTop) + jPx("ob_bot", zBot) + jPx("entry", pE) + jPx("sl", pSl) + jPx("tp", pTp) + jNum("rr", rr, "#.##") + "}")
+                if showMarks
+                    // FVG alone: mark the FVG. FVG with IFVG: mark only the part where they overlap.
+                    fTop = math.max(fA, fB)
+                    fBot = math.min(fA, fB)
+                    iTop = dir == -1 ? bullTop : bearTop
+                    iBot = dir == -1 ? bullBot : bearBot
+                    oTop = math.min(iTop, fTop)
+                    oBot = math.max(iBot, fBot)
+                    if ifvg and not na(oTop) and not na(oBot) and oTop > oBot
+                        array.push(s.bxs, box.new(bar_index - 2 - fOff, oTop, bar_index + boxLen, oBot, border_color = color.new(color.blue, 30), bgcolor = color.new(color.blue, 60), text = "FVG + IFVG", text_color = color.white, text_size = size.small, text_halign = text.align_right))
+                    else
+                        array.push(s.bxs, box.new(bar_index - 2 - fOff, fTop, bar_index + boxLen, fBot, border_color = color.new(color.blue, 40), bgcolor = color.new(color.blue, 85), text = "FVG", text_color = color.white, text_size = size.small, text_halign = text.align_right))
+                    array.push(s.bxs, box.new(bar_index - found, zTop, bar_index + boxLen, zBot, border_color = col, bgcolor = color.new(col, 80), text = "OB · " + trendType(dir), text_color = color.white, text_size = size.small, text_halign = text.align_right))
+        else if bar_index - s.breakBar >= fvgWait
+            fail   := true
+            s.note := "CHoCH without volume candle"
+    // Phase 3: return to the order block
+    if s.stage == 3 and bar_index > s.chochBar and not fail
+        // A valid touch must come back INTO the OB from the right side (previous close still outside it)
+        touched = dir == -1 ? (high >= s.obBot and close[1] < s.obBot) : (low <= s.obTop and close[1] > s.obTop)
+        broken  = dir == -1 ? close > s.obTop : close < s.obBot
+        beyond  = dir == -1 ? high > s.peak : low < s.peak
+        // Price already ran through the OB or past the stop without a valid entry: the setup is dead
+        if not touched and (broken or beyond)
+            fail   := true
+            s.note := beyond ? "Invalid: price went past the stop" : "Invalid: closed through OB"
+        // A valid touch fills the limit entry, even if that candle then closes through the OB
+        else if touched
+            if not sessOK
+                s.note := "Touched OB outside session: still waiting"
+            else if hideCtr and trend == -dir
+                fail   := true
+                s.note := "Skipped: counter-trend"
+            else if proOnly and trend != dir
+                fail   := true
+                s.note := "Skipped: trend unclear"
+            else if aPlusOnly and not s.aPlus
+                fail   := true
+                s.note := "Skipped: not A+"
+            else if sideways
+                fail   := true
+                s.note := "Skipped: sideways market"
+            else if useDayStop and array.get(stDy, 1) + array.get(stDy, 4) >= maxLossDay
+                fail   := true
+                s.note := "Skipped: daily loss limit"
+            else if oneTrade and array.size(trades) > 0
+                fail   := true
+                s.note := "Skipped: trade already open"
+            else
+                eT   = dir == -1 ? math.max(s.obBot, open) : math.min(s.obTop, open)   // limit fill, or the open if price gapped past it
+                base = stopMode == "Sweep peak" ? (dir == -1 ? math.max(s.peak, s.obTop) : math.min(s.peak, s.obBot)) : (dir == -1 ? s.obTop : s.obBot)
+                stT  = dir == -1 ? base + stopBuf * atr : base - stopBuf * atr
+                if tightSkip(eT, stT, atr)
+                    fail   := true
+                    s.note := "Skipped: stop too tight"
+                else
+                    sig := true
+                    e   := eT
+                    st  := widenStop(dir, eT, stT, atr)
+                    t   := e + dir * rr * math.abs(e - st)
+                    s.note := s.aPlus ? "A+ entry hit" : "OK entry hit"
+        else if (retMax > 0 and bar_index - s.chochBar > retMax) or time - s.chochTime > 86400000
+            fail   := true
+            s.note := "Expired: slow/curved return"
+    [sig, fail, e, st, t]
+
+// ── Run all setups for one direction. Returns [any signal this candle, any A+, last event text]
+processDir(int dir, array<Setup> arr) =>
+    newSwing  = dir == -1 ? newPH : newPL
+    swingVal  = dir == -1 ? ph : pl
+    prevSwing = dir == -1 ? prevPH : prevPL
+    prevBar   = dir == -1 ? prevPHBar : prevPLBar
+    // New sweep: replaces only setups that have not reached their CHoCH yet
+    // v2: with "Sweep must take the high/low of the last N candles" on, only a swing that is the extreme of the last N candles counts
+    liqOK = not useLiq or (dir == -1 ? swingVal >= hiN : swingVal <= loN)
+    if onEntry and time >= timenow - histDays * 86400000 and not (oneTrade and array.size(trades) > 0) and newSwing and not na(prevSwing) and (dir == -1 ? swingVal > prevSwing : swingVal < prevSwing) and liqOK
+        if array.size(arr) > 0
+            for i = array.size(arr) - 1 to 0
+                old = array.get(arr, i)
+                if old.stage <= 2 and na(old.breakBar)
+                    clearDraw(old.lns, old.lbs, old.bxs)
+                    array.remove(arr, i)
+        // When full, drop the oldest setup that is NOT yet waiting at its order block
+        if array.size(arr) >= maxSet
+            int drop = 0
+            for j = 0 to array.size(arr) - 1
+                if array.get(arr, j).stage < 3
+                    drop := j
+                    break
+            gone = array.remove(arr, drop)
+            cancelSetup(gone.dir, gone.sTime, gone.stage, gone.aPlus, "Dropped: too many setups")
+            clearDraw(gone.lns, gone.lbs, gone.bxs)
+        sb       = bar_index - 1
+        wickOnly = dir == -1 ? close[1] < prevSwing : close[1] > prevSwing
+        ns = Setup.new(dir = dir, stage = wickOnly ? 2 : 1, qml = prevSwing, peak = swingVal, ext = (dir == -1 ? low : high), sTime = time, sweepBar = sb, breakBar = na, chochBar = na, chochTime = na, obTop = na, obBot = na, aPlus = false, note = wickOnly ? "Sweep done (wick)" : "Sweep: waiting close back", lns = array.new<line>(), lbs = array.new<label>(), bxs = array.new<box>())
+        if showMarks
+            array.push(ns.lns, line.new(prevBar, prevSwing, sb + sweepMax, prevSwing, color = color.orange, style = line.style_dashed))
+            array.push(ns.lbs, label.new(prevBar, prevSwing, "QML", style = label.style_label_right, color = color.new(color.orange, 10), textcolor = color.white, size = size.tiny))
+            array.push(ns.lbs, tag(sb, swingVal, "Sweep", color.orange, dir == -1))
+        array.push(arr, ns)
+    bool   anySig = false
+    bool   anyAp  = false
+    string evt    = ""
+    if array.size(arr) > 0
+        for i = array.size(arr) - 1 to 0
+            s = array.get(arr, i)
+            [sig, fail, e, st, t] = step(s)
+            if sig
+                anySig := true
+                anyAp  := anyAp or s.aPlus
+                openTrade(dir, e, st, t, s.aPlus, setupId(dir, s.sTime))
+                evt := s.note
+                array.remove(arr, i)   // triggered: drawings stay as history
+            else if fail
+                cancelSetup(dir, s.sTime, s.stage, s.aPlus, s.note)
+                if str.startswith(s.note, "Skipped")
+                    // OB was reached but the entry was skipped: keep it on the chart, greyed out
+                    for b in s.bxs
+                        box.set_bgcolor(b, color.new(color.gray, 85))
+                        box.set_border_color(b, color.gray)
+                    if array.size(s.bxs) > 0
+                        box.set_text(array.get(s.bxs, array.size(s.bxs) - 1), s.note)
+                else
+                    clearDraw(s.lns, s.lbs, s.bxs)   // never reached: drawings removed
+                evt := s.note
+                array.remove(arr, i)
+    [anySig, anyAp, evt]
+
+[sSig, sAp, sEvt] = processDir(-1, shorts)
+[bSig, bAp, bEvt] = processDir(1, longs)
+var string sLast = "Waiting for sweep"
+var string bLast = "Waiting for sweep"
+if sEvt != ""
+    sLast := sEvt
+if bEvt != ""
+    bLast := bEvt
+
+// Update FVG trackers after the checks (used for IFVG)
+if bullFvg
+    bullTop := low
+    bullBot := high[2]
+    bullBar := bar_index - 2
+if bearFvg
+    bearTop := low[2]
+    bearBot := high
+    bearBar := bar_index - 2
+
+// ── Grow open position boxes until TP or SL is hit (both in one candle counts as a loss)
+profitCol = color.rgb(8, 153, 129)
+lossCol   = color.rgb(242, 54, 69)
+if array.size(trades) > 0
+    for i = array.size(trades) - 1 to 0
+        tdx = array.get(trades, i)
+        // v2: the stop is checked on the entry candle too. The limit fill comes before the stop on the way
+        // (the stop is beyond the order block), so a stop hit on that candle is a real loss. The target is
+        // only checked from the next candle, because price may have reached it before the fill.
+        isNew = tdx.oBar == bar_index
+        if not isNew
+            xR = math.max(bar_index + 1, tdx.oBar + posMin)   // at least posMin candles wide
+            box.set_right(tdx.tpB, xR)
+            box.set_right(tdx.slB, xR)
+            line.set_x2(tdx.enL, xR)
+        hitSL = tdx.dir == -1 ? high >= tdx.s : low <= tdx.s
+        hitTP = not isNew and (tdx.dir == -1 ? low <= tdx.t : high >= tdx.t)
+        if hitSL or hitTP
+            win = hitTP and not hitSL
+            b0   = tdx.dir == -1 ? 0 : 3
+            rVal = win ? rr : -1.0
+            addStat(stAll, b0, win, rVal)
+            addStat(stWk, b0, win, rVal)
+            addStat(stMo, b0, win, rVal)
+            addStat(stDy, b0, win, rVal)
+            addStat(stGrade, tdx.ap ? 0 : 3, win, rVal)
+            addStat(stTrend, tdx.tr == tdx.dir ? 0 : 3, win, rVal)
+            // Trade finished: drop pending setups for this direction (same rule as the scanner)
+            pend = tdx.dir == -1 ? shorts : longs
+            px = win ? tdx.t : tdx.s
+            sendClosed(tdx.sid, tdx.dir, tdx.ap, win ? "TP" : "SL", px, win ? "TP hit" : "SL hit")
+            for p in pend
+                cancelSetup(p.dir, p.sTime, p.stage, p.aPlus, "Cleared: trade finished")
+                clearDraw(p.lns, p.lbs, p.bxs)
+            array.clear(pend)
+            label.new(bar_index, px, (win ? "TP hit " : "SL hit ") + str.tostring(px, format.mintick) + (win ? "  +" + str.tostring(riskPct * rr) + "%" : "  -" + str.tostring(riskPct) + "%"), style = px > tdx.e ? label.style_label_down : label.style_label_up, color = win ? profitCol : lossCol, textcolor = color.white, size = size.small)
+            label.set_text(tdx.inf, str.replace(label.get_text(tdx.inf), "Open", win ? "Closed: WIN" : "Closed: LOSS"))
+            array.remove(trades, i)
+        else if bar_index - tdx.oBar > maxLen
+            sendClosed(tdx.sid, tdx.dir, tdx.ap, "TIMEOUT", close, "Max candles reached")
+            label.set_text(tdx.inf, str.replace(label.get_text(tdx.inf), "Open", "Closed: timed out"))
+            array.remove(trades, i)
+
+alertcondition(sSig, "PentaLock Sell", "PentaLock SHORT setup hit the order block")
+alertcondition(bSig, "PentaLock Buy", "PentaLock LONG setup hit the order block")
+// Chart entry alerts ("Any alert() function call") are sent from openTrade() with entry, SL, TP and size
+
+// ── Dashboard helpers
+best(array<Setup> arr) =>
+    int    bs = 0
+    bool   ba = false
+    string bn = ""
+    for s in arr
+        if s.stage > bs or (s.stage == bs and not na(s.breakBar))
+            bs := s.stage
+            ba := s.aPlus
+            bn := s.note
+    [bs, ba, bn, array.size(arr)]
+
+openCount(int dir) =>
+    int n = 0
+    for x in trades
+        if x.dir == dir
+            n += 1
+    n
+
+// Latest open trade for a direction: [open?, A+?, "In trade · E · SL · TP"]
+openInfo(int dir) =>
+    bool   has = false
+    bool   ap  = false
+    string txt = ""
+    for x in trades
+        if x.dir == dir
+            has := true
+            ap  := x.ap
+            txt := "In trade · E " + str.tostring(x.e, format.mintick) + " · SL " + str.tostring(x.s, format.mintick) + " · TP " + str.tostring(x.t, format.mintick)
+    [has, ap, txt]
+
+posOf(string p) =>
+    p == "Top left" ? position.top_left : p == "Bottom right" ? position.bottom_right : p == "Bottom left" ? position.bottom_left : p == "Middle right" ? position.middle_right : p == "Middle left" ? position.middle_left : position.top_right
+tSz = tblSize == "Tiny" ? size.tiny : tblSize == "Normal" ? size.normal : size.small
+
+var table dash = table.new(posOf(dashPos), 3, 22, bgcolor = color.new(color.black, 20), border_width = 1)
+// Compact mode keeps only header, structure, grade and status
+row(int r, string name, string s, string b) =>
+    // Collapsed: one line with the grade for SHORT and LONG
+    keep = dashColl ? r == 10 : (not compact or r == 0 or r == 1 or r == 10 or r == 11 or r == 12)
+    if keep
+        rRow = dashColl ? 0 : compact ? (r <= 1 ? r : r == 10 ? 2 : r == 11 ? 3 : 4) : r
+        table.cell(dash, 0, rRow, dashColl ? "PentaLock (S | L)" : name, text_color = color.white, text_size = tSz, text_halign = text.align_left)
+        table.cell(dash, 1, rRow, s, text_color = color.white, text_size = tSz)
+        table.cell(dash, 2, rRow, b, text_color = color.white, text_size = tSz)
+sweepMark(int st, int cnt) =>
+    st >= 2 ? "✅" : "⏳"
+chochMark(int st) =>
+    st >= 3 ? "✅" : st == 2 ? "⏳" : "—"
+grade(int st, bool ap, bool sig, bool sigAp) =>
+    sig ? (sigAp ? "A+ ENTRY" : "OK ENTRY") : st == 3 ? (ap ? "A+ forming" : "OK forming") : "No setup"
+statusTxt(int nOpen, int cnt, string bn, string last) =>
+    nOpen > 0 ? "Trade open (" + str.tostring(nOpen) + ")" : cnt > 0 ? bn : last
+// "wins/losses · win% · net R" for one direction of one period
+statTxt(array<float> a, int b0) =>
+    w = array.get(a, b0)
+    l = array.get(a, b0 + 1)
+    r = array.get(a, b0 + 2)
+    n = w + l
+    str.tostring(w, "#") + "/" + str.tostring(l, "#") + (n > 0 ? " · " + str.tostring(w / n * 100, "#") + "% · " + (r >= 0 ? "+" : "") + str.tostring(r, "#.#") + "R · " + fmtMoney(r * acct * riskPct / 100) : "")
+
+if showDash and barstate.islast
+    [sb, sba, sbn, sc] = best(shorts)
+    [bb, bba, bbn, bc] = best(longs)
+    sOpen = openCount(-1)
+    bOpen = openCount(1)
+    sess = inSess ? "✅" : "❌"
+    tTxt = trend == 1 ? "Uptrend" : trend == -1 ? "Downtrend" : "Unclear"
+    row(0, "PentaLock", "SHORT", "LONG")
+    row(1, "Structure (" + tfTxt(htf) + ")", tTxt, tTxt)
+    row(2, "Trade type", trendType(-1), trendType(1))
+    row(3, "Session " + sessStr + " IST", sess, sess)
+    row(4, "Active setups", str.tostring(sc), str.tostring(bc))
+    // An open trade shows as a completed checklist
+    [sHas, sTAp, sTTxt] = openInfo(-1)
+    [bHas, bTAp, bTTxt] = openInfo(1)
+    sSt = sHas ? 4 : sb
+    bSt = bHas ? 4 : bb
+    sA  = sHas ? sTAp : sba
+    bA  = bHas ? bTAp : bba
+    row(5, "1 Sweep", sweepMark(sSt, sc), sweepMark(bSt, bc))
+    row(6, "2 CHoCH + FVG", chochMark(sSt), chochMark(bSt))
+    row(7, "3 Order block", sSt >= 3 ? "✅" : "—", bSt >= 3 ? "✅" : "—")
+    row(8, "Return to OB", sSt == 4 ? "✅" : sSt == 3 ? "⏳" : "—", bSt == 4 ? "✅" : bSt == 3 ? "⏳" : "—")
+    row(9, "A+ IFVG", sA ? "✅" : "—", bA ? "✅" : "—")
+    row(10, "Grade", sHas ? (sA ? "A+ IN TRADE" : "OK IN TRADE") : grade(sb, sba, sSig, sAp), bHas ? (bA ? "A+ IN TRADE" : "OK IN TRADE") : grade(bb, bba, bSig, bAp))
+    offTf = "Setups run on " + tfTxt(entryTf) + ": switch chart to see them"
+    row(11, "Status", sHas ? sTTxt : onEntry ? statusTxt(sOpen, sc, sbn, sLast) : offTf, bHas ? bTTxt : onEntry ? statusTxt(bOpen, bc, bbn, bLast) : offTf)
+    // Results rows: all periods, or just the one picked in "Results rows"
+    allP = resRows == "All periods"
+    // v2: market state from the Choppiness Index and ADX (the filters only act when switched on)
+    mTxt = (chop > chopMax or adx < adxMin ? "Sideways" : "Trending") + " · Chop " + str.tostring(chop, "#") + " · ADX " + str.tostring(adx, "#")
+    mAct = useChop or useAdx ? (sideways ? "Entries paused" : "Entries allowed") : "Filter off"
+    row(12, "Market", mTxt, mAct)
+    int rIdx = 13
+    if allP or resRows == "Today"
+        row(rIdx, "Today", statTxt(stDy, 0), statTxt(stDy, 3))
+        rIdx += 1
+    if allP or resRows == "This week"
+        row(rIdx, "This week", statTxt(stWk, 0), statTxt(stWk, 3))
+        rIdx += 1
+    if allP or resRows == "Last week"
+        row(rIdx, "Last week", statTxt(stLW, 0), statTxt(stLW, 3))
+        rIdx += 1
+    if allP or resRows == "This month"
+        row(rIdx, "This month", statTxt(stMo, 0), statTxt(stMo, 3))
+        rIdx += 1
+    if allP or resRows == "Last month"
+        row(rIdx, "Last month", statTxt(stLM, 0), statTxt(stLM, 3))
+        rIdx += 1
+    if allP or resRows == "All history"
+        row(rIdx, "All history", statTxt(stAll, 0), statTxt(stAll, 3))
+        rIdx += 1
+    // v2: which kind of trade actually wins (both directions, all history)
+    if showSplit
+        row(rIdx, "A+ | OK", statTxt(stGrade, 0), statTxt(stGrade, 3))
+        rIdx += 1
+        row(rIdx, "Pro-trend | Other", statTxt(stTrend, 0), statTxt(stTrend, 3))
+
+// ════════════════════════════════════════
+// WATCHLIST SCANNER — same rules, no drawings, run on 12 symbols in the background
+// ════════════════════════════════════════
+
+// Calendar day in IST, e.g. 20261130
+dayKey(int t) =>
+    year(t, "Asia/Kolkata") * 10000 + month(t, "Asia/Kolkata") * 100 + dayofmonth(t, "Asia/Kolkata")
+
+type SSetup
+    int   stage
+    float qml
+    float peak
+    float ext
+    int   sTime
+    int   sweepBar
+    int   breakBar
+    int   chochBar
+    float obTop
+    float obBot
+    bool  aPlus
+
+// Returns [best stage, A+, active count]. best stage: 0 nothing, 1 sweeping, 2 swept / CHoCH, 3 waiting OB, 4 entry this candle
+scan(int dir, bool otherOpen, int trS, int othLoss) =>
+    a   = ta.atr(14)
+    qSide = regimeBad(chopIdx(), adxVal())   // v2 market filter
+    qHiN  = ta.highest(high, liqLen)
+    qLoN  = ta.lowest(low, liqLen)
+    qph = ta.pivothigh(high, 1, 1)
+    qpl = ta.pivotlow(low, 1, 1)
+    var float qLastPH = na
+    var float qPrevPH = na
+    var float qLastPL = na
+    var float qPrevPL = na
+    if not na(qph)
+        qPrevPH := qLastPH
+        qLastPH := qph
+    if not na(qpl)
+        qPrevPL := qLastPL
+        qLastPL := qpl
+    qBullF = low > high[2] and low - high[2] >= fvgMinAtr * a
+    qBearF = high < low[2] and low[2] - high >= fvgMinAtr * a
+    var float qBullBot = na
+    var float qBearTop = na
+    var int   qBullBar = na
+    var int   qBearBar = na
+    var array<SSetup> arr = array.new<SSetup>()
+    // Open trade for this direction: no new setups until its SL or TP is hit
+    var float oSl  = na
+    var float oTp  = na
+    // Last trade (used to show entry-timeframe trades on other chart timeframes)
+    var int   tEt  = na
+    var float tE   = na
+    var float tSl  = na
+    var float tTp  = na
+    var int   tXt  = na
+    var int   tRes = 0
+    var bool  tAp  = false
+    var int   tOBar = na
+    var int   dT   = 0   // triggered today
+    // Today's results for this direction (reset at IST midnight)
+    var int   dW   = 0
+    var int   dL   = 0
+    var int   dKey = 0
+    if dayKey(time) != dKey
+        dKey := dayKey(time)
+        dW   := 0
+        dL   := 0
+        dT   := 0
+    recent = time >= timenow - scanDays * 86400000   // scanner only looks for setups on recent candles (speed)
+    busy = oneTrade and (not na(oSl) or otherOpen)   // same rule as the chart: one trade at a time across both directions
+    inS  = not useSess or not na(time(timeframe.period, sessStr, "Asia/Kolkata"))
+    newSwing  = dir == -1 ? not na(qph) : not na(qpl)
+    swingVal  = dir == -1 ? qph : qpl
+    prevSwing = dir == -1 ? qPrevPH : qPrevPL
+    fOff      = dir == -1 ? (qBearF ? 0 : 1) : (qBullF ? 0 : 1)
+    fNow      = dir == -1 ? (qBearF or qBearF[1]) : (qBullF or qBullF[1])
+    qLiqOK    = not useLiq or (dir == -1 ? swingVal >= qHiN : swingVal <= qLoN)
+    if recent and not busy and newSwing and not na(prevSwing) and (dir == -1 ? swingVal > prevSwing : swingVal < prevSwing) and qLiqOK
+        if array.size(arr) > 0
+            for i = array.size(arr) - 1 to 0
+                old = array.get(arr, i)
+                if old.stage <= 2 and na(old.breakBar)
+                    array.remove(arr, i)
+        if array.size(arr) >= maxSet
+            int drop = 0
+            for j = 0 to array.size(arr) - 1
+                if array.get(arr, j).stage < 3
+                    drop := j
+                    break
+            array.remove(arr, drop)
+        wickOnly = dir == -1 ? close[1] < prevSwing : close[1] > prevSwing
+        array.push(arr, SSetup.new(stage = wickOnly ? 2 : 1, qml = prevSwing, peak = swingVal, ext = (dir == -1 ? low : high), sTime = time, sweepBar = bar_index - 1, breakBar = na, chochBar = na, obTop = na, obBot = na, aPlus = false))
+    bool   entry   = false
+    bool   entryAp = false
+    string det     = ""
+    // Units per lot for this symbol (forex 100000, gold 100, silver 5000, crypto 1)
+    uLot = str.contains(syminfo.ticker, "XAU") ? 100 : str.contains(syminfo.ticker, "XAG") ? 5000 : syminfo.type == "crypto" ? 1 : 100000
+    if array.size(arr) > 0
+        for i = array.size(arr) - 1 to 0
+            s = array.get(arr, i)
+            bool fail = false
+            bool sig  = false
+            // Scanner shows today's setups only: drop any setup whose sweep was on an earlier day (IST)
+            if dayKey(s.sTime) != dayKey(time)
+                fail := true
+            if s.stage < 3
+                s.ext := dir == -1 ? math.min(s.ext, low) : math.max(s.ext, high)
+            if (s.stage == 1 or s.stage == 2) and na(s.breakBar)
+                s.peak := dir == -1 ? math.max(s.peak, high) : math.min(s.peak, low)
+            if s.stage == 1
+                if dir == -1 ? close < s.qml : close > s.qml
+                    s.stage := 2
+                else if bar_index - s.sweepBar >= sweepMax
+                    fail := true
+            if s.stage == 2 and na(s.breakBar) and not fail
+                level = dir == -1 ? qLastPL : qLastPH
+                if not na(level) and (dir == -1 ? close < level : close > level) and (not useDisp or math.abs(close - open) >= dispAtr * a)
+                    s.breakBar := bar_index
+                else if bar_index - s.sweepBar > chochMax
+                    fail := true
+            if s.stage == 2 and not na(s.breakBar) and not fail
+                if fNow
+                    int found = na
+                    for j = 1 + fOff to 10
+                        if dir == -1 ? close[j] > open[j] : close[j] < open[j]
+                            found := j
+                            break
+                    if na(found)
+                        fail := true
+                    else
+                        bTopQ = math.max(open[found], close[found])
+                        bBotQ = math.min(open[found], close[found])
+                        // Same order block zone setting as the chart
+                        float zTop = dir == -1 ? (obMode == "Body" ? bTopQ : high[found]) : (obMode == "Full candle" ? high[found] : bTopQ)
+                        float zBot = dir == -1 ? (obMode == "Full candle" ? low[found] : bBotQ) : (obMode == "Body" ? bBotQ : low[found])
+                        if zTop - zBot > obMaxAtr * a
+                            if dir == -1
+                                zBot := zTop - obMaxAtr * a
+                            else
+                                zTop := zBot + obMaxAtr * a
+                        s.obTop    := zTop
+                        s.obBot    := zBot
+                        ifvg        = dir == -1 ? (not na(qBullBot) and close < qBullBot and (not useIfvgRec or qBullBar >= s.sweepBar - ifvgLook)) : (not na(qBearTop) and close > qBearTop and (not useIfvgRec or qBearBar >= s.sweepBar - ifvgLook))
+                        pdMid       = (s.peak + s.ext) / 2
+                        s.aPlus    := ifvg and s.breakBar - s.sweepBar <= sweepMax + 1 and (dir == 1 ? zTop <= pdMid : zBot >= pdMid) and trS == dir
+                        s.chochBar := bar_index
+                        s.stage    := 3
+                else if bar_index - s.breakBar >= fvgWait
+                    fail := true
+            if s.stage == 3 and bar_index > s.chochBar and not fail
+                touched = dir == -1 ? (high >= s.obBot and close[1] < s.obBot) : (low <= s.obTop and close[1] > s.obTop)
+                broken  = dir == -1 ? close > s.obTop : close < s.obBot
+                beyond  = dir == -1 ? high > s.peak : low < s.peak
+                if not touched and (broken or beyond)
+                    fail := true
+                else if touched
+                    // Same order as the chart: session → counter-trend filter → one-trade rule
+                    if not inS
+                        fail := false   // outside session: keep waiting
+                    else if hideCtr and trS == -dir
+                        fail := true
+                    else if (proOnly and trS != dir) or (aPlusOnly and not s.aPlus) or qSide or (useDayStop and dL + othLoss >= maxLossDay)   // v2 filters, same order as the chart
+                        fail := true
+                    else if busy or (oneTrade and not na(oSl))   // also blocks a second entry on the same candle (same as the chart)
+                        fail := true
+                    else
+                        qE  = dir == -1 ? math.max(s.obBot, open) : math.min(s.obTop, open)
+                        qB  = stopMode == "Sweep peak" ? (dir == -1 ? math.max(s.peak, s.obTop) : math.min(s.peak, s.obBot)) : (dir == -1 ? s.obTop : s.obBot)
+                        qSl = dir == -1 ? qB + stopBuf * a : qB - stopBuf * a
+                        if tightSkip(qE, qSl, a)
+                            fail := true
+                        else
+                            sig := true
+                else if retMax > 0 and bar_index - s.chochBar > retMax
+                    fail := true
+            if sig
+                entry   := true
+                entryAp := entryAp or s.aPlus
+                eP   = dir == -1 ? math.max(s.obBot, open) : math.min(s.obTop, open)
+                base = stopMode == "Sweep peak" ? (dir == -1 ? math.max(s.peak, s.obTop) : math.min(s.peak, s.obBot)) : (dir == -1 ? s.obTop : s.obBot)
+                slP  = widenStop(dir, eP, dir == -1 ? base + stopBuf * a : base - stopBuf * a, a)
+                tpP  = eP + dir * rr * math.abs(eP - slP)
+                oSl := slP
+                oTp := tpP
+                tEt  := time
+                tE   := eP
+                tSl  := slP
+                tTp  := tpP
+                tXt  := na
+                tRes := 0
+                tAp  := s.aPlus
+                tOBar := bar_index
+                dT   += 1
+                dst  = math.abs(eP - slP)
+                lt   = dst > 0 ? acct * riskPct / 100 / (dst * syminfo.pointvalue) / uLot : na
+                det := "Entry " + str.tostring(eP, format.mintick) + " · SL " + str.tostring(slP, format.mintick) + " · TP " + str.tostring(tpP, format.mintick) + " · " + str.tostring(lt, "#.##") + " lots"
+                array.remove(arr, i)
+            else if fail
+                array.remove(arr, i)
+    // Check the open trade after the setups (same order as the chart), never on its entry candle
+    // v2: stop checked on the entry candle too (same as the chart); target from the next candle
+    if not na(oSl)
+        hitS = dir == -1 ? high >= oSl : low <= oSl
+        hitT = tEt != time and (dir == -1 ? low <= oTp : high >= oTp)
+        if hitS or hitT
+            tXt  := time
+            tRes := hitT and not hitS ? 1 : -1
+            oSl  := na
+            oTp  := na
+            if tRes == 1
+                dW += 1
+            else
+                dL += 1
+            array.clear(arr)   // trade finished: drop any pending setups for this direction
+        else if bar_index - tOBar > maxLen   // same timeout as the chart, not counted as win or loss
+            tXt  := time
+            tRes := 0
+            oSl  := na
+            oTp  := na
+    if qBullF
+        qBullBot := high[2]
+        qBullBar := bar_index - 2
+    if qBearF
+        qBearTop := low[2]
+        qBearBar := bar_index - 2
+    int  bs = 0
+    bool ba = false
+    string obDet = ""
+    for s in arr
+        // State code: 1 sweeping, 2 swept (wait CHoCH), 3 CHoCH (wait FVG), 4 wait OB
+        code = s.stage == 3 ? 4 : s.stage == 2 and not na(s.breakBar) ? 3 : s.stage
+        if code > bs
+            bs := code
+            ba := s.aPlus
+            obDet := s.stage == 3 ? "OB " + str.tostring(s.obBot, format.mintick) + " – " + str.tostring(s.obTop, format.mintick) : ""
+    // 5 entry this candle, 6 trade in progress
+    if entry
+        bs := 5
+        ba := entryAp
+    else if not na(oSl)
+        bs := 6
+        ba := tAp
+    [bs, ba, array.size(arr), entry ? det : obDet, tEt, tE, tSl, tTp, tXt, tRes, tAp, dW, dL, dT]
+
+both() =>
+    var bool lOpen = false
+    var int  lLoss = 0   // long losses today, for the daily loss limit (both directions count, same as the chart)
+    var int  lKey  = 0
+    if dayKey(time) != lKey
+        lKey  := dayKey(time)
+        lLoss := 0
+    // This symbol's own structure trend (same calculation as the chart)
+    trv = request.security(syminfo.tickerid, htf, htfTrend(trLen)[1], lookahead = barmerge.lookahead_on)
+    [x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14] = scan(-1, lOpen, trv, lLoss)
+    [y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14] = scan(1, not na(x5) and (na(x9) or x9 == time), trv, x13)
+    lOpen := not na(y5) and na(y9)
+    lLoss := y13
+    [x1, x2, x3, x4, not na(x5) and na(x9), y1, y2, y3, y4, not na(y5) and na(y9), x12 + y12, x13 + y13, x14 + y14, trv]
+
+// Last short and long trade on the entry timeframe, for the chart symbol
+chartTrades() =>
+    var bool lOpen2 = false
+    var int  lLoss2 = 0
+    var int  lKey2  = 0
+    if dayKey(time) != lKey2
+        lKey2  := dayKey(time)
+        lLoss2 := 0
+    trv2 = request.security(syminfo.tickerid, htf, htfTrend(trLen)[1], lookahead = barmerge.lookahead_on)
+    [a1, a2, a3, a4, sEt, sE, sSl, sTp, sXt, sRes, sAp, a12, a13, a14] = scan(-1, lOpen2, trv2, lLoss2)
+    [c1, c2, c3, c4, bEt, bE, bSl, bTp, bXt, bRes, bAp, c12, c13, c14] = scan(1, not na(sEt) and (na(sXt) or sXt == time), trv2, a13)
+    lOpen2 := not na(bEt) and na(bXt)
+    lLoss2 := c13
+    [sEt, sE, sSl, sTp, sXt, sRes, sAp, bEt, bE, bSl, bTp, bXt, bRes, bAp]
+
+[ltSEt, ltSE, ltSSl, ltSTp, ltSXt, ltSRes, ltSAp, ltBEt, ltBE, ltBSl, ltBTp, ltBXt, ltBRes, ltBAp] = if not onEntry   // only needed when the chart is on another timeframe (speed)
+    request.security(syminfo.tickerid, entryTf, chartTrades())
+else
+    [int(na), float(na), float(na), float(na), int(na), 0, false, int(na), float(na), float(na), float(na), int(na), 0, false]
+
+// Draw entry-timeframe trades when the chart is on another timeframe
+drawLtf(int dir, int et, float e, float sl, float tp, int xt, int res, bool ap) =>
+    var int   shownEt = na
+    var box   tB = na
+    var box   sB = na
+    var label lb = na
+    pc = color.rgb(8, 153, 129)
+    lc = color.rgb(242, 54, 69)
+    head = (dir == 1 ? "LONG " : "SHORT ") + (ap ? "A+" : "OK") + " (" + tfTxt(entryTf) + ")\nEntry: " + str.tostring(e, format.mintick)
+    if not na(et) and et != shownEt
+        shownEt := et
+        tB := box.new(et, math.max(e, tp), time, math.min(e, tp), xloc = xloc.bar_time, border_color = color.new(pc, 100), bgcolor = color.new(pc, 75), text = "Target: " + str.tostring(tp, format.mintick), text_color = color.white, text_size = size.small)
+        sB := box.new(et, math.max(e, sl), time, math.min(e, sl), xloc = xloc.bar_time, border_color = color.new(lc, 100), bgcolor = color.new(lc, 75), text = "Stop: " + str.tostring(sl, format.mintick), text_color = color.white, text_size = size.small)
+        lb := label.new(et, dir == -1 ? math.max(e, sl) : math.min(e, sl), head + "\nOpen", xloc = xloc.bar_time, style = dir == -1 ? label.style_label_down : label.style_label_up, color = color.new(color.gray, 10), textcolor = color.white, size = size.small)
+    if not na(tB) and et == shownEt
+        closed = not na(xt) and xt >= et
+        minR = et + posMin * timeframe.in_seconds(entryTf) * 1000
+        rx = math.max(closed ? xt : time, minR)
+        box.set_right(tB, rx)
+        box.set_right(sB, rx)
+        label.set_text(lb, head + (closed ? (res == 1 ? "\nClosed: WIN" : res == -1 ? "\nClosed: LOSS" : "\nClosed: timed out") : "\nOpen"))
+
+// Scanner symbol: its own feed, or the chart's feed when "same feed" is on
+fs(string sym) =>
+    parts = str.split(sym, ":")
+    sameFeed ? syminfo.prefix + ":" + array.get(parts, array.size(parts) - 1) : sym
+
+if not onEntry
+    drawLtf(-1, ltSEt, ltSE, ltSSl, ltSTp, ltSXt, ltSRes, ltSAp)
+    drawLtf(1, ltBEt, ltBE, ltBSl, ltBTp, ltBXt, ltBRes, ltBAp)
+
+[s1, sa1, sc1, sd1, so1, b1, ba1, bc1, bd1, bo1, w1, l1, tg1, tr1] = if showScan and on1   // unticked symbols cost nothing
+    request.security(fs(sy1), entryTf, both())
+else
+    [0, false, 0, "", false, 0, false, 0, "", false, 0, 0, 0, 0]
+[s2, sa2, sc2, sd2, so2, b2, ba2, bc2, bd2, bo2, w2, l2, tg2, tr2] = if showScan and on2
+    request.security(fs(sy2), entryTf, both())
+else
+    [0, false, 0, "", false, 0, false, 0, "", false, 0, 0, 0, 0]
+[s3, sa3, sc3, sd3, so3, b3, ba3, bc3, bd3, bo3, w3, l3, tg3, tr3] = if showScan and on3
+    request.security(fs(sy3), entryTf, both())
+else
+    [0, false, 0, "", false, 0, false, 0, "", false, 0, 0, 0, 0]
+[s4, sa4, sc4, sd4, so4, b4, ba4, bc4, bd4, bo4, w4, l4, tg4, tr4] = if showScan and on4
+    request.security(fs(sy4), entryTf, both())
+else
+    [0, false, 0, "", false, 0, false, 0, "", false, 0, 0, 0, 0]
+[s5, sa5, sc5, sd5, so5, b5, ba5, bc5, bd5, bo5, w5, l5, tg5, tr5] = if showScan and on5
+    request.security(fs(sy5), entryTf, both())
+else
+    [0, false, 0, "", false, 0, false, 0, "", false, 0, 0, 0, 0]
+[s6, sa6, sc6, sd6, so6, b6, ba6, bc6, bd6, bo6, w6, l6, tg6, tr6] = if showScan and on6
+    request.security(fs(sy6), entryTf, both())
+else
+    [0, false, 0, "", false, 0, false, 0, "", false, 0, 0, 0, 0]
+[s7, sa7, sc7, sd7, so7, b7, ba7, bc7, bd7, bo7, w7, l7, tg7, tr7] = if showScan and on7
+    request.security(fs(sy7), entryTf, both())
+else
+    [0, false, 0, "", false, 0, false, 0, "", false, 0, 0, 0, 0]
+[s8, sa8, sc8, sd8, so8, b8, ba8, bc8, bd8, bo8, w8, l8, tg8, tr8] = if showScan and on8
+    request.security(fs(sy8), entryTf, both())
+else
+    [0, false, 0, "", false, 0, false, 0, "", false, 0, 0, 0, 0]
+[s9, sa9, sc9, sd9, so9, b9, ba9, bc9, bd9, bo9, w9, l9, tg9, tr9] = if showScan and on9
+    request.security(fs(sy9), entryTf, both())
+else
+    [0, false, 0, "", false, 0, false, 0, "", false, 0, 0, 0, 0]
+[s10, sa10, sc10, sd10, so10, b10, ba10, bc10, bd10, bo10, w10, l10, tg10, tr10] = if showScan and on10
+    request.security(fs(sy10), entryTf, both())
+else
+    [0, false, 0, "", false, 0, false, 0, "", false, 0, 0, 0, 0]
+[s11, sa11, sc11, sd11, so11, b11, ba11, bc11, bd11, bo11, w11, l11, tg11, tr11] = if showScan and on11
+    request.security(fs(sy11), entryTf, both())
+else
+    [0, false, 0, "", false, 0, false, 0, "", false, 0, 0, 0, 0]
+[s12, sa12, sc12, sd12, so12, b12, ba12, bc12, bd12, bo12, w12, l12, tg12, tr12] = if showScan and on12
+    request.security(fs(sy12), entryTf, both())
+else
+    [0, false, 0, "", false, 0, false, 0, "", false, 0, 0, 0, 0]
+
+scSyms = array.from(sy1, sy2, sy3, sy4, sy5, sy6, sy7, sy8, sy9, sy10, sy11, sy12)
+scSSt  = array.from(s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12)
+scSAp  = array.from(sa1, sa2, sa3, sa4, sa5, sa6, sa7, sa8, sa9, sa10, sa11, sa12)
+scSCn  = array.from(sc1, sc2, sc3, sc4, sc5, sc6, sc7, sc8, sc9, sc10, sc11, sc12)
+scBSt  = array.from(b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12)
+scBAp  = array.from(ba1, ba2, ba3, ba4, ba5, ba6, ba7, ba8, ba9, ba10, ba11, ba12)
+scBCn  = array.from(bc1, bc2, bc3, bc4, bc5, bc6, bc7, bc8, bc9, bc10, bc11, bc12)
+scSDt  = array.from(sd1, sd2, sd3, sd4, sd5, sd6, sd7, sd8, sd9, sd10, sd11, sd12)
+scBDt  = array.from(bd1, bd2, bd3, bd4, bd5, bd6, bd7, bd8, bd9, bd10, bd11, bd12)
+scW    = array.from(w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12)
+scTg   = array.from(tg1, tg2, tg3, tg4, tg5, tg6, tg7, tg8, tg9, tg10, tg11, tg12)
+scL    = array.from(l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12)
+scSOp  = array.from(so1, so2, so3, so4, so5, so6, so7, so8, so9, so10, so11, so12)
+scBOp  = array.from(bo1, bo2, bo3, bo4, bo5, bo6, bo7, bo8, bo9, bo10, bo11, bo12)
+scOn   = array.from(on1, on2, on3, on4, on5, on6, on7, on8, on9, on10, on11, on12)
+scTr   = array.from(tr1, tr2, tr3, tr4, tr5, tr6, tr7, tr8, tr9, tr10, tr11, tr12)
+
+shortName(string sym) =>
+    parts = str.split(sym, ":")
+    array.get(parts, array.size(parts) - 1)
+
+stageTxt(int st, bool ap0, int dir, int tr, int cnt) =>
+    ap = ap0 and tr == dir   // A+ only when pro-trend
+    base = st == 6 ? "In trade" : st == 5 ? (ap ? "A+ ENTRY" : "OK ENTRY") : st == 4 ? (ap ? "A+ wait OB" : "OK wait OB") : st == 3 ? "CHoCH: wait FVG" : st == 2 ? "Swept: wait CHoCH" : st == 1 ? "Sweeping" : "—"
+    withWarn = st >= 4 and tr == -dir ? base + " ⚠️" : base
+    cnt > 1 ? withWarn + " (" + str.tostring(cnt) + ")" : withWarn
+
+stageCol(int st, int dir) =>
+    st == 6 ? color.new(color.blue, 20) : st == 5 ? (dir == -1 ? color.new(color.red, 20) : color.new(color.green, 20)) : st == 4 ? color.new(color.orange, 30) : st == 3 ? color.new(color.gray, 45) : st >= 1 ? color.new(color.gray, 60) : color.new(color.black, 80)
+
+var table scTable = table.new(posOf(scanPos), 10, 14, bgcolor = color.new(color.black, 20), border_width = 1)
+if showScan and barstate.islast
+    table.clear(scTable, 0, 0, 9, 13)
+    table.cell(scTable, 0, 0, "Symbol", text_color = color.white, text_size = tSz)
+    table.cell(scTable, 1, 0, "Trend " + tfTxt(htf), text_color = color.white, text_size = tSz)
+    table.cell(scTable, 2, 0, "SHORT", text_color = color.red, text_size = tSz)
+    table.cell(scTable, 3, 0, "LONG", text_color = color.lime, text_size = tSz)
+    table.cell(scTable, 4, 0, "Triggered", text_color = color.white, text_size = tSz)
+    table.cell(scTable, 5, 0, "TP ✅", text_color = color.lime, text_size = tSz)
+    table.cell(scTable, 6, 0, "SL ❌", text_color = color.red, text_size = tSz)
+    table.cell(scTable, 7, 0, "P&L today", text_color = color.white, text_size = tSz)
+    table.cell(scTable, 8, 0, "Win R", text_color = color.lime, text_size = tSz)
+    table.cell(scTable, 9, 0, "Loss R", text_color = color.red, text_size = tSz)
+    int r = 1
+    int totTrig = 0
+    int totW    = 0
+    int totL    = 0
+    riskAmtS = acct * riskPct / 100
+    for i = 0 to 11
+        trI = array.get(scTr, i)
+        sS  = array.get(scSSt, i)
+        bS  = array.get(scBSt, i)
+        if array.get(scOn, i)
+            totW    += array.get(scW, i)
+            totL    += array.get(scL, i)
+            totTrig += array.get(scTg, i)
+        if not scanColl and array.get(scOn, i) and (not scanOnly or sS > 0 or bS > 0 or array.get(scSOp, i) or array.get(scBOp, i))
+            table.cell(scTable, 0, r, shortName(array.get(scSyms, i)), text_color = color.white, text_size = tSz, text_halign = text.align_left)
+            table.cell(scTable, 1, r, trI == 1 ? "Up" : trI == -1 ? "Down" : "—", text_color = trI == 1 ? color.lime : trI == -1 ? color.red : color.gray, text_size = tSz)
+            table.cell(scTable, 2, r, array.get(scSOp, i) ? "Entry in progress" : stageTxt(sS, array.get(scSAp, i), -1, trI, array.get(scSCn, i)), bgcolor = array.get(scSOp, i) ? color.new(color.blue, 20) : stageCol(sS, -1), text_color = color.white, text_size = tSz)
+            table.cell(scTable, 3, r, array.get(scBOp, i) ? "Entry in progress" : stageTxt(bS, array.get(scBAp, i), 1, trI, array.get(scBCn, i)), bgcolor = array.get(scBOp, i) ? color.new(color.blue, 20) : stageCol(bS, 1), text_color = color.white, text_size = tSz)
+            wI = array.get(scW, i)
+            lI = array.get(scL, i)
+            // Today's triggered setups = closed (TP + SL) + still open
+            nTrig = array.get(scTg, i)   // trades that triggered today
+            table.cell(scTable, 4, r, nTrig > 0 ? str.tostring(nTrig) : "—", text_color = color.white, text_size = tSz)
+            table.cell(scTable, 5, r, wI > 0 ? str.tostring(wI) : "—", text_color = color.lime, text_size = tSz)
+            table.cell(scTable, 6, r, lI > 0 ? str.tostring(lI) : "—", text_color = color.red, text_size = tSz)
+            pnl = (wI * rr - lI) * riskAmtS
+            table.cell(scTable, 7, r, wI + lI > 0 ? fmtMoney(pnl) : "—", text_color = pnl > 0 ? color.lime : pnl < 0 ? color.red : color.white, text_size = tSz)
+            table.cell(scTable, 8, r, wI > 0 ? "+" + str.tostring(wI * rr, "#.#") + "R" : "—", text_color = color.lime, text_size = tSz)
+            table.cell(scTable, 9, r, lI > 0 ? "-" + str.tostring(lI, "#") + "R" : "—", text_color = color.red, text_size = tSz)
+            r += 1
+    // Total row for all visible symbols
+    totPnl = (totW * rr - totL) * riskAmtS
+    table.cell(scTable, 0, r, "TOTAL", text_color = color.white, text_size = tSz, text_halign = text.align_left)
+    table.cell(scTable, 4, r, str.tostring(totTrig), text_color = color.white, text_size = tSz)
+    table.cell(scTable, 5, r, str.tostring(totW), text_color = color.lime, text_size = tSz)
+    table.cell(scTable, 6, r, str.tostring(totL), text_color = color.red, text_size = tSz)
+    table.cell(scTable, 7, r, totW + totL > 0 ? fmtMoney(totPnl) : "—", text_color = totPnl > 0 ? color.lime : totPnl < 0 ? color.red : color.white, text_size = tSz)
+    table.cell(scTable, 8, r, totW > 0 ? "+" + str.tostring(totW * rr, "#.#") + "R" : "—", text_color = color.lime, text_size = tSz)
+    table.cell(scTable, 9, r, totL > 0 ? "-" + str.tostring(totL, "#") + "R" : "—", text_color = color.red, text_size = tSz)
+
+// Scanner alerts: fire when any watchlist symbol reaches "wait OB" or "ENTRY"
+var array<int> scLastS = array.new<int>(12, 0)
+var array<int> scLastB = array.new<int>(12, 0)
+if barstate.isconfirmed and not jsonMode   // JSON mode: the webhook only takes chart-symbol events
+    for i = 0 to 11
+        trI  = array.get(scTr, i)
+        sNow = array.get(scSSt, i)
+        bNow = array.get(scBSt, i)
+        if array.get(scOn, i) and (sNow == 4 or sNow == 5) and sNow != array.get(scLastS, i)
+            sDet = array.get(scSDt, i)
+            alert("PentaLock " + shortName(array.get(scSyms, i)) + " SHORT · " + stageTxt(sNow, array.get(scSAp, i), -1, trI, array.get(scSCn, i)) + " · " + tfTxt(entryTf) + (sDet != "" ? " | " + sDet : ""), alert.freq_once_per_bar_close)
+        if array.get(scOn, i) and (bNow == 4 or bNow == 5) and bNow != array.get(scLastB, i)
+            bDet = array.get(scBDt, i)
+            alert("PentaLock " + shortName(array.get(scSyms, i)) + " LONG · " + stageTxt(bNow, array.get(scBAp, i), 1, trI, array.get(scBCn, i)) + " · " + tfTxt(entryTf) + (bDet != "" ? " | " + bDet : ""), alert.freq_once_per_bar_close)
+        array.set(scLastS, i, sNow)
+        array.set(scLastB, i, bNow)
+
+// Feed for the PentaLock reader: one status cell, then the latest events, as tooltips of invisible cells
+var table feedT = feedMode ? table.new(position.bottom_right, 21, 1) : na
+if feedMode and barstate.islast
+    table.cell(feedT, 0, 0, "", width = 0.1, height = 0.1, text_size = size.tiny, tooltip = '{"plfeed":1' + jStr("symbol", syminfo.ticker) + jStr("tf", timeframe.period) + jNum("on_entry_tf", onEntry ? 1 : 0, "#") + jNum("bar_time", time, "#") + "}")
+    for i = 0 to 19
+        table.cell(feedT, i + 1, 0, "", width = 0.1, height = 0.1, text_size = size.tiny, tooltip = i < array.size(outbox) ? array.get(outbox, i) : "")

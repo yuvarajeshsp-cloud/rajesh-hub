@@ -118,3 +118,4 @@ Readiness: **Ready** copy as-is · **Adapt** pull app-specific names into config
 | HUB-TRD-06 | Range intelligence suite | Range detection and breakout context indicator. | Trading | Adapt |  | `RangeBreakeoutBot · range-intelligence-suite.pine` |
 | HUB-TRD-07 | cTrader port | The sideways-breakout logic in C# for cTrader. | Trading | Adapt |  | `SidewayBreakoutBot · ctrader/` |
 | HUB-TRD-08 | Fibonacci breakout EA | Large documented EA with Fibonacci breakout logic and full parameter guide. | Trading | Extract |  | `HFT-Bot · Experts/FibBreakoutEA.mq5 + docs` |
+| HUB-TRD-09 | PentaLock SMC indicator | Sweep → CHoCH + FVG → order block entry model with A+/OK grading, position tool, results rows, watchlist scanner and MT5 bridge alerts. v2 adds sideways-market filters (v2 not yet compiled in TradingView). | Trading | Ready | trading | `TradingView · packages/trading/pine/pentalock-v2.pine` |
