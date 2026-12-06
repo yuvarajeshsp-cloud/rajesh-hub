@@ -62,6 +62,20 @@ Readiness: **Ready** copy as-is · **Adapt** pull app-specific names into config
 | HUB-DOC-05 | Excel export dialog | Pick fields and export any list to .xlsx. | App + web | Ready | print + ui | `Shop-Manager · lib/export, export-dialog` |
 | HUB-DOC-06 | CSV & PDF reports | Per-batch PDF and all-records CSV; html2canvas report export. | App | Adapt |  | `Microgreentracker · utils/exportUtils, farm/ReportExport` |
 | HUB-DOC-07 | File attachments | Upload, list, view and delete files on records via Supabase Storage. | App + web | Ready |  | `Shop-Manager · lib/attachments, attachment-section, attachment-viewer` |
+| HUB-DOC-08 | Code 128 barcodes & label sheets | SVG barcodes in whole printer dots, thermal-roll and A4 label layouts, print window. | App + web | Ready | print | `gst-billing-software · utils/barcode` (DiceCodes, MIT) |
+| HUB-DOC-09 | .xlsx / CSV reader | Reads Excel workbooks and CSV into rows without a spreadsheet library. | App + web | Ready | print | `gst-billing-software · utils/xlsxRead` (DiceCodes, MIT) |
+
+## Indian GST
+
+| Code | Part | What it does | Runs on | Readiness | In hub | Source |
+|---|---|---|---|---|---|---|
+| HUB-GST-01 | GSTIN & states | GSTIN checksum, decode (state, PAN, entity), state codes incl. legacy, UTs without legislature, inter-state test. | App + web | Ready | gst-india | `gst-billing-software · utils.js` (DiceCodes, MIT) |
+| HUB-GST-02 | Tax split & pricing | CGST/SGST/IGST/UTGST with even half-paisa rounding, price from markup, round-off. | App + web | Ready | gst-india | `gst-billing-software · utils.js splitLineTax` (DiceCodes, MIT) |
+| HUB-GST-03 | Rates & HSN hints | Portal-accepted rates (incl. 40% from 22 Sep 2025) and HSN / SAC rate hints. | App + web | Ready | gst-india | `gst-billing-software · utils/hsnRates` (DiceCodes, MIT) |
+| HUB-GST-04 | Amount in words & FY | Indian amount in words, ₹ formatting, financial year and return period. | App + web | Ready | gst-india | `gst-billing-software · utils.js` (DiceCodes, MIT) |
+| HUB-GST-05 | GSTR-1 / GSTR-3B builders | Portal JSON (B2B, B2C, HSN B2B/B2C split, nil, docs issued), ITC set-off. | App + web | Adapt |  | `gst-billing-software · utils/gstr1Json, utils.js setOffITC` (DiceCodes, MIT) |
+| HUB-GST-06 | E-way bill & e-invoice JSON | Offline JSON for the e-way bill and IRP (NIC schema 1.1). | App + web | Adapt |  | `gst-billing-software · utils.js generateEWayBillJSON, utils/einvoice` (DiceCodes, MIT) |
+| HUB-GST-07 | Close the books | Lock a filed period so nothing in it changes. | App + web | Adapt |  | `gst-billing-software · utils/periodLock` (DiceCodes, MIT) |
 
 ## Data, offline & utilities
 

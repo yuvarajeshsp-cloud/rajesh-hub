@@ -2,7 +2,7 @@
   "name": "@rajesh-hub/print",
   "version": "0.1.0",
   "private": true,
-  "description": "Thermal receipt printing (ESC/POS over USB / Bluetooth), receipt layout and Excel export.",
+  "description": "Thermal receipt printing (ESC/POS over USB / Bluetooth), receipt layout, Excel export and .xlsx/CSV reading, Code 128 barcodes and label sheets.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
@@ -10,6 +10,7 @@
   "dependencies": {
     "@capacitor/core": "^8.5.1",
     "@capacitor-community/bluetooth-le": "^8.3.0",
+    "fflate": "^0.8.3",
     "xlsx": "^0.18.5"
   }
 }

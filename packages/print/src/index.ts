@@ -3,3 +3,5 @@ export { renderReceipt, headerBlocks, type ReceiptBlock, type ReceiptSize, type 
 export { canvasToBitmap, receiptJob, rasterStrips, type Bitmap } from "./escpos"
 export { connectPrinter, usbSupported, webBleSupported, nativeBleSupported, type Transport } from "./transports"
 export { exportToExcel, type ExportField } from "./export"
+export * from "./barcode"
+export * from "./xlsx-read"

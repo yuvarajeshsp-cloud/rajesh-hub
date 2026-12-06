@@ -1,0 +1,10 @@
+{
+  "name": "@rajesh-hub/gst-india",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Indian GST helpers: GSTIN check and decode, state codes, CGST/SGST/IGST/UTGST split, GST rates and HSN hints, amount in words, financial year.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

@@ -10,7 +10,8 @@ Built from: Embroidery-Shop-Manager, paavai-embroidery-web, Microgreentracker, M
 |---|---|---|
 | `@rajesh-hub/tokens` | Brand colours, radius, dark mode (`app.css`, Tailwind 4), website type and layout (`web.css`), mobile WebView fixes (`mobile.css`) | Shop Manager, Paavai web, Microgreen |
 | `@rajesh-hub/ui` | 47 shadcn/ui components, theme + mode toggle, date range and multi-select filters, Excel export dialog, `BrandProvider` | Shop Manager |
-| `@rajesh-hub/print` | Thermal receipts over USB / Web Bluetooth / native BLE (58 and 80 mm, ₹ and Tamil), receipt layout, Excel export | Shop Manager |
+| `@rajesh-hub/print` | Thermal receipts over USB / Web Bluetooth / native BLE (58 and 80 mm, ₹ and Tamil), receipt layout, Excel export, .xlsx / CSV reading, Code 128 barcodes and label sheets | Shop Manager, DiceCodes GST billing (MIT) |
+| `@rajesh-hub/gst-india` | GSTIN checksum and decode, state codes, CGST/SGST/IGST/UTGST split, GST rates and HSN hints, amount in words, financial year | DiceCodes GST billing (MIT, see its NOTICE.md) |
 | `@rajesh-hub/native` | Face ID / fingerprint unlock, keychain credentials, durable Supabase session on phones, save or share any file | Shop Manager, Microgreen |
 | `@rajesh-hub/offline-store` | Crash-safe on-device data, daily snapshots, photos with thumbnails, zip backup and restore, React hooks | Microgreen |
 | `@rajesh-hub/supabase-kit` | Supabase client (passkeys), audit log, edge-function error messages, feature flags; edge functions for staff invites, phone OTP, account deletion; keep-awake job | Shop Manager |
