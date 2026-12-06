@@ -46,6 +46,15 @@
   --color-brand-blue: var(--brand-blue);
   --color-teal: var(--teal);
   --color-gold: var(--gold);
+  /* Status colours: colour that means something (good, warning, attention, problem) */
+  --color-status-green: var(--status-green);
+  --color-status-green-soft: var(--status-green-soft);
+  --color-status-amber: var(--status-amber);
+  --color-status-amber-soft: var(--status-amber-soft);
+  --color-status-orange: var(--status-orange);
+  --color-status-orange-soft: var(--status-orange-soft);
+  --color-status-red: var(--status-red);
+  --color-status-red-soft: var(--status-red-soft);
 }
 
 :root {
@@ -55,6 +64,16 @@
   --brand-blue: #2F75B5;
   --teal: #008C95;
   --gold: #D99A2B;
+
+  /* Status colours */
+  --status-green: oklch(0.52 0.13 150);
+  --status-green-soft: oklch(0.95 0.04 150);
+  --status-amber: oklch(0.62 0.13 75);
+  --status-amber-soft: oklch(0.96 0.05 85);
+  --status-orange: oklch(0.6 0.16 50);
+  --status-orange-soft: oklch(0.95 0.045 55);
+  --status-red: oklch(0.55 0.2 27);
+  --status-red-soft: oklch(0.95 0.03 25);
 
   --background: oklch(0.976 0.003 247);
   --foreground: oklch(0.15 0.02 247);
@@ -91,6 +110,15 @@
 }
 
 .dark {
+  --status-green: oklch(0.72 0.14 150);
+  --status-green-soft: oklch(0.3 0.06 150);
+  --status-amber: oklch(0.8 0.13 80);
+  --status-amber-soft: oklch(0.32 0.06 80);
+  --status-orange: oklch(0.76 0.15 55);
+  --status-orange-soft: oklch(0.32 0.07 50);
+  --status-red: oklch(0.7 0.18 25);
+  --status-red-soft: oklch(0.3 0.07 25);
+
   --background: oklch(0.13 0.03 247);
   --foreground: oklch(0.95 0.01 247);
   --card: oklch(0.18 0.03 247);
