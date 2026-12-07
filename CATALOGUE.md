@@ -73,7 +73,7 @@ Readiness: **Ready** copy as-is · **Adapt** pull app-specific names into config
 | HUB-GST-02 | Tax split & pricing | CGST/SGST/IGST/UTGST with even half-paisa rounding, price from markup, round-off. | App + web | Ready | gst-india | `gst-billing-software · utils.js splitLineTax` (DiceCodes, MIT) |
 | HUB-GST-03 | Rates & HSN hints | Portal-accepted rates (incl. 40% from 22 Sep 2025) and HSN / SAC rate hints. | App + web | Ready | gst-india | `gst-billing-software · utils/hsnRates` (DiceCodes, MIT) |
 | HUB-GST-04 | Amount in words & FY | Indian amount in words, ₹ formatting, financial year and return period. | App + web | Ready | gst-india | `gst-billing-software · utils.js` (DiceCodes, MIT) |
-| HUB-GST-05 | GSTR-1 / GSTR-3B builders | Portal JSON (B2B, B2C, HSN B2B/B2C split, nil, docs issued), ITC set-off. | App + web | Adapt |  | `gst-billing-software · utils/gstr1Json, utils.js setOffITC` (DiceCodes, MIT) |
+| HUB-GST-05 | GSTR-1 JSON builder | Portal JSON from plain invoice / note rows: B2B, B2CL, B2CS (net of small credit notes), CDNR/CDNUR, HSN one list or B2B/B2C split from May 2025, documents issued; blanks stripped. Not yet: exports, nil table, GSTR-3B ITC set-off order. | App + web | Ready | gst-india (`buildGstr1`) | `gst-billing-software · utils/gstr1Json, utils.js setOffITC` (DiceCodes, MIT) |
 | HUB-GST-06 | E-way bill & e-invoice JSON | Offline JSON for the e-way bill and IRP (NIC schema 1.1). | App + web | Adapt |  | `gst-billing-software · utils.js generateEWayBillJSON, utils/einvoice` (DiceCodes, MIT) |
 | HUB-GST-07 | Close the books | Lock a filed period so nothing in it changes. | App + web | Adapt |  | `gst-billing-software · utils/periodLock` (DiceCodes, MIT) |
 
