@@ -12,6 +12,15 @@
   --accent: #3b38a6;
   --accent-hover: #2e2b8a;
   --whatsapp: #128c4a;
+  /* Status colours (same values as app.css): good, warning, attention, problem, each with a soft tint */
+  --status-green: oklch(0.52 0.13 150);
+  --status-green-soft: oklch(0.95 0.04 150);
+  --status-amber: oklch(0.62 0.13 75);
+  --status-amber-soft: oklch(0.96 0.05 85);
+  --status-orange: oklch(0.6 0.16 50);
+  --status-orange-soft: oklch(0.95 0.045 55);
+  --status-red: oklch(0.55 0.2 27);
+  --status-red-soft: oklch(0.95 0.03 25);
   --surface: #ffffff;
   --border: #dcdcf5;
   --radius: 14px;
