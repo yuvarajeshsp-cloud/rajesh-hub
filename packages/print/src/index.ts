@@ -5,3 +5,4 @@ export { connectPrinter, usbSupported, webBleSupported, nativeBleSupported, type
 export { exportToExcel, type ExportField } from "./export"
 export * from "./barcode"
 export * from "./xlsx-read"
+export { printHtml, buildPrintDocument, escapeHtml, type PaperSize, type PrintHtmlOptions } from './browser-print'

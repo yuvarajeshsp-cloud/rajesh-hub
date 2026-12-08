@@ -2,10 +2,11 @@
   "name": "@rajesh-hub/print",
   "version": "0.1.0",
   "private": true,
-  "description": "Thermal receipt printing (ESC/POS over USB / Bluetooth), receipt layout, Excel export and .xlsx/CSV reading, Code 128 barcodes and label sheets.",
+  "description": "Thermal receipt printing (ESC/POS over USB / Bluetooth), receipt layout, Excel export and .xlsx/CSV reading, Code 128 barcodes and label sheets, and printing HTML through the browser print dialog (any printer, 58/80 mm, A5, A4).",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./browser-print": "./src/browser-print.ts"
   },
   "dependencies": {
     "@capacitor/core": "^8.5.1",

@@ -58,7 +58,7 @@ Readiness: **Ready** copy as-is · **Adapt** pull app-specific names into config
 | HUB-DOC-01 | Thermal receipt printing | ESC/POS raster printing (₹ and Tamil print correctly) over USB, Web Bluetooth or native BLE, 58 mm and 80 mm. | App + web | Ready | print | `Shop-Manager · lib/printer/*` |
 | HUB-DOC-02 | Receipt layout engine | Receipts described as blocks and drawn to canvas at printer dot width. | App + web | Adapt | print | `Shop-Manager · lib/printer/receipt` |
 | HUB-DOC-03 | PDF invoices + native share | jsPDF invoice, print, download, upload, and OS share sheet on Android/iOS. | App + web | Adapt |  | `Shop-Manager · lib/pdf` |
-| HUB-DOC-04 | Browser thermal print fallback | 80 mm invoice and order tag via hidden iframe and the system print dialog. | Web | Adapt |  | `Shop-Manager · lib/thermal-print` |
+| HUB-DOC-04 | Browser thermal print fallback | Any HTML (receipt, invoice, order tag) printed via a hidden iframe and the system print dialog; 58/80 mm roll, A5 or A4. | Web | Ready | print (`printHtml`, `@rajesh-hub/print/browser-print`) | `Shop-Manager · lib/thermal-print` |
 | HUB-DOC-05 | Excel export dialog | Pick fields and export any list to .xlsx. | App + web | Ready | print + ui | `Shop-Manager · lib/export, export-dialog` |
 | HUB-DOC-06 | CSV & PDF reports | Per-batch PDF and all-records CSV; html2canvas report export. | App | Adapt |  | `Microgreentracker · utils/exportUtils, farm/ReportExport` |
 | HUB-DOC-07 | File attachments | Upload, list, view and delete files on records via Supabase Storage. | App + web | Ready |  | `Shop-Manager · lib/attachments, attachment-section, attachment-viewer` |
