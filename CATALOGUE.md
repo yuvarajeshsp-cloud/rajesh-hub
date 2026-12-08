@@ -124,10 +124,10 @@ Readiness: **Ready** copy as-is · **Adapt** pull app-specific names into config
 
 | Code | Part | What it does | Runs on | Readiness | In hub | Source |
 |---|---|---|---|---|---|---|
-| HUB-TRD-01 | MQL5 risk manager | Lot sizing from risk percentage and stop distance. | Trading | Ready | trading | `MT--breakoutbot · Include/RiskManager.mqh` |
+| HUB-TRD-01 | MQL5 risk manager | Lot sizing from risk percentage and stop distance. `LotsForRisk` sizes from the price distance (OrderCalcProfit), rounds down and never exceeds the risk; `CalcLotByRisk` is the older pip-based version. | Trading | Ready | trading | `MT--breakoutbot · Include/RiskManager.mqh` |
 | HUB-TRD-02 | MQL5 trade utilities | Order placement, modification and position helpers. | Trading | Ready | trading | `MT--breakoutbot · Include/TradeUtils.mqh` |
 | HUB-TRD-03 | On-chart dashboard panel | Status panel drawn on the MT5 chart. | Trading | Ready | trading | `MT--breakoutbot · Include/Dashboard.mqh` |
-| HUB-TRD-04 | TradingView → MT5 signal bridge | Webhook receiver in Python plus a native Mac bridge app, feeding a signal EA. | Trading | Adapt | trading | `SidewayBreakoutBot · bridge/, mac/, mt5/` |
+| HUB-TRD-04 | TradingView → MT5 signal bridge | Webhook receiver in Python plus a native Mac bridge app, feeding a signal EA. A second transport exists in `pentalock-mt5-bridge`: Supabase relay (tv-webhook Edge Function, `mt5_pull` / `mt5_report` RPCs) polled by a WebRequest EA; not ported into the hub yet. | Trading | Adapt | trading | `SidewayBreakoutBot · bridge/, mac/, mt5/` |
 | HUB-TRD-05 | Tiered Pine indicator editions | Beta, Pro, Funded and Signal editions from one strategy core. | Trading | Extract |  | `SidewayBreakoutBot · pine/*` |
 | HUB-TRD-06 | Range intelligence suite | Range detection and breakout context indicator. | Trading | Adapt |  | `RangeBreakeoutBot · range-intelligence-suite.pine` |
 | HUB-TRD-07 | cTrader port | The sideways-breakout logic in C# for cTrader. | Trading | Adapt |  | `SidewayBreakoutBot · ctrader/` |
