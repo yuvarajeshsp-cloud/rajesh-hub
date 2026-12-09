@@ -1,6 +1,7 @@
 //@version=6
-// PentaLock SMC v2: v1 plus optional filters for sideways markets (all off by default = v1 behaviour),
-// stop checked on the entry candle, and results split by grade and trend. See packages/trading/pine/README.md.
+// PentaLock SMC v2: setups start only on a sweep of a key level (1H / 4H swing high or low, PDH / PDL),
+// optional filters for sideways markets, stop checked on the entry candle, and results split by grade and trend.
+// See packages/trading/pine/README.md.
 indicator("PentaLock SMC v2", shorttitle = "PentaLock v2", overlay = true, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
 
 // ── Inputs
@@ -123,6 +124,165 @@ adx    = adxVal()
 sideways = regimeBad(chop, adx)
 hiN    = ta.highest(high, liqLen)
 loN    = ta.lowest(low, liqLen)
+
+// ── Key levels (always on, no inputs): a setup only starts when price sweeps one of these
+//    • 1H swing high/low   • 4H swing high/low   • previous day high/low (PDH/PDL)
+// Built from completed 1H / 4H / D candles on this chart's own data (no request.security, so it never repaints
+// and the scanner can use the same code). A level is live until price trades through it; that is the sweep.
+KEY_SWING = 3      // candles each side for a 1H / 4H swing
+KEY_MAX   = 30     // live levels kept per side
+
+// Swing high/low on a higher timeframe from its completed candles. Returns the level on the candle it confirms.
+htfPiv(simple string tf, int len) =>
+    var float cH = na
+    var float cL = na
+    var array<float> hh = array.new<float>()
+    var array<float> ll = array.new<float>()
+    float pH = na
+    float pL = na
+    if timeframe.change(tf)
+        if not na(cH)
+            array.push(hh, cH)
+            array.push(ll, cL)
+            if array.size(hh) > 2 * len + 1
+                array.shift(hh)
+                array.shift(ll)
+            if array.size(hh) == 2 * len + 1
+                mH = array.get(hh, len)
+                mL = array.get(ll, len)
+                bool isH = true
+                bool isL = true
+                for j = 0 to 2 * len
+                    if j != len
+                        if array.get(hh, j) >= mH
+                            isH := false
+                        if array.get(ll, j) <= mL
+                            isL := false
+                pH := isH ? mH : na
+                pL := isL ? mL : na
+        cH := high
+        cL := low
+    else
+        cH := math.max(nz(cH, high), high)
+        cL := math.min(nz(cL, low), low)
+    [pH, pL]
+
+// High and low of the higher-timeframe candle that just closed (PDH/PDL for "D")
+htfPrev(simple string tf) =>
+    var float cH = na
+    var float cL = na
+    float pH = na
+    float pL = na
+    if timeframe.change(tf)
+        pH := cH
+        pL := cL
+        cH := high
+        cL := low
+    else
+        cH := math.max(nz(cH, high), high)
+        cL := math.min(nz(cL, low), low)
+    [pH, pL]
+
+// Add a level if price has not already passed it and no live level sits within 0.1 ATR of it
+addKey(array<float> lv, array<string> nm, float v, string name, bool isHigh, float a) =>
+    if not na(v) and (isHigh ? v > high : v < low)
+        bool dup = false
+        for x in lv
+            if math.abs(x - v) <= 0.1 * a
+                dup := true
+        if not dup
+            array.push(lv, v)
+            array.push(nm, name)
+            if array.size(lv) > KEY_MAX
+                array.shift(lv)
+                array.shift(nm)
+
+// Remove every level this candle traded through. Returns the most extreme one swept, and its name.
+sweepKeys(array<float> lv, array<string> nm, bool isHigh) =>
+    float best = na
+    string bn  = ""
+    if array.size(lv) > 0
+        for i = array.size(lv) - 1 to 0
+            v = array.get(lv, i)
+            if isHigh ? high > v : low < v
+                if na(best) or (isHigh ? v > best : v < best)
+                    best := v
+                    bn   := array.get(nm, i)
+                array.remove(lv, i)
+                array.remove(nm, i)
+    [best, bn]
+
+// Tracks live key levels. Returns the last key high and low swept: [level, bar, name] for each,
+// plus the levels that appeared on this candle (for drawing).
+keyLevels() =>
+    a = ta.atr(14)
+    [h1, l1] = htfPiv("60", KEY_SWING)
+    [h4, l4] = htfPiv("240", KEY_SWING)
+    [dH, dL] = htfPrev("D")
+    var array<float>  hs = array.new<float>()
+    var array<string> hn = array.new<string>()
+    var array<float>  ls = array.new<float>()
+    var array<string> ln = array.new<string>()
+    var float  sH  = na
+    var int    sHB = na
+    var string sHN = ""
+    var float  sL  = na
+    var int    sLB = na
+    var string sLN = ""
+    [bH, bHN] = sweepKeys(hs, hn, true)
+    [bL, bLN] = sweepKeys(ls, ln, false)
+    if not na(bH)
+        sH  := bH
+        sHB := bar_index
+        sHN := bHN
+    if not na(bL)
+        sL  := bL
+        sLB := bar_index
+        sLN := bLN
+    // Higher timeframe first, so a level that is both 4H and 1H keeps the 4H name
+    addKey(hs, hn, dH, "PDH", true, a)
+    addKey(hs, hn, h4, "4H high", true, a)
+    addKey(hs, hn, h1, "1H high", true, a)
+    addKey(ls, ln, dL, "PDL", false, a)
+    addKey(ls, ln, l4, "4H low", false, a)
+    addKey(ls, ln, l1, "1H low", false, a)
+    [sH, sHB, sHN, sL, sLB, sLN, h4, h1, dH, l4, l1, dL]
+
+[kSH, kSHB, kSHN, kSL, kSLB, kSLN, kH4, kH1, kDH, kL4, kL1, kDL] = keyLevels()
+
+// Draw live key levels on the entry chart: dotted line to the right, ends where it is swept
+var array<line>  kHiLn = array.new<line>()
+var array<line>  kLoLn = array.new<line>()
+endKeys(array<line> lns, bool isHigh) =>
+    if array.size(lns) > 0
+        for i = array.size(lns) - 1 to 0
+            l = array.get(lns, i)
+            if isHigh ? high > line.get_y1(l) : low < line.get_y1(l)
+                line.set_extend(l, extend.none)
+                line.set_x2(l, bar_index)
+                line.set_color(l, color.new(color.gray, 60))
+                array.remove(lns, i)
+drawKey(array<line> lns, float v, string name, bool isHigh) =>
+    if not na(v) and (isHigh ? v > high : v < low)
+        bool dup = false
+        for l in lns
+            if math.abs(line.get_y1(l) - v) <= 0.1 * atr
+                dup := true
+        if not dup
+            col = isHigh ? color.new(color.red, 30) : color.new(color.teal, 30)
+            array.push(lns, line.new(bar_index, v, bar_index + 1, v, extend = extend.right, color = col, style = line.style_dotted, width = 1))
+            label.new(bar_index, v, name, style = label.style_none, textcolor = col, size = size.tiny)
+            if array.size(lns) > KEY_MAX
+                line.set_extend(array.shift(lns), extend.none)
+if onEntry and showMarks and time >= timenow - histDays * 86400000
+    endKeys(kHiLn, true)
+    endKeys(kLoLn, false)
+    drawKey(kHiLn, kDH, "PDH", true)
+    drawKey(kHiLn, kH4, "4H high", true)
+    drawKey(kHiLn, kH1, "1H high", true)
+    drawKey(kLoLn, kDL, "PDL", false)
+    drawKey(kLoLn, kL4, "4H low", false)
+    drawKey(kLoLn, kL1, "1H low", false)
 inSess = not na(time(timeframe.period, sessStr, "Asia/Kolkata"))
 sessOK = not useSess or inSess
 boxLen = retMax > 0 ? retMax : 30   // how far zone boxes extend to the right
@@ -506,12 +666,17 @@ step(Setup s) =>
 processDir(int dir, array<Setup> arr) =>
     newSwing  = dir == -1 ? newPH : newPL
     swingVal  = dir == -1 ? ph : pl
-    prevSwing = dir == -1 ? prevPH : prevPL
-    prevBar   = dir == -1 ? prevPHBar : prevPLBar
+    // Key level swept within the last sweepMax candles before this swing, not used by an earlier setup
+    var int usedKey = na
+    keyLvl = dir == -1 ? kSH : kSL
+    keyBar = dir == -1 ? kSHB : kSLB
+    keyNm  = dir == -1 ? kSHN : kSLN
+    keyOK  = not na(keyLvl) and keyBar >= bar_index - 1 - sweepMax and keyBar != usedKey and (dir == -1 ? swingVal >= keyLvl : swingVal <= keyLvl)
     // New sweep: replaces only setups that have not reached their CHoCH yet
     // v2: with "Sweep must take the high/low of the last N candles" on, only a swing that is the extreme of the last N candles counts
     liqOK = not useLiq or (dir == -1 ? swingVal >= hiN : swingVal <= loN)
-    if onEntry and time >= timenow - histDays * 86400000 and not (oneTrade and array.size(trades) > 0) and newSwing and not na(prevSwing) and (dir == -1 ? swingVal > prevSwing : swingVal < prevSwing) and liqOK
+    if onEntry and time >= timenow - histDays * 86400000 and not (oneTrade and array.size(trades) > 0) and newSwing and keyOK and liqOK
+        usedKey := keyBar
         if array.size(arr) > 0
             for i = array.size(arr) - 1 to 0
                 old = array.get(arr, i)
@@ -529,12 +694,12 @@ processDir(int dir, array<Setup> arr) =>
             cancelSetup(gone.dir, gone.sTime, gone.stage, gone.aPlus, "Dropped: too many setups")
             clearDraw(gone.lns, gone.lbs, gone.bxs)
         sb       = bar_index - 1
-        wickOnly = dir == -1 ? close[1] < prevSwing : close[1] > prevSwing
-        ns = Setup.new(dir = dir, stage = wickOnly ? 2 : 1, qml = prevSwing, peak = swingVal, ext = (dir == -1 ? low : high), sTime = time, sweepBar = sb, breakBar = na, chochBar = na, chochTime = na, obTop = na, obBot = na, aPlus = false, note = wickOnly ? "Sweep done (wick)" : "Sweep: waiting close back", lns = array.new<line>(), lbs = array.new<label>(), bxs = array.new<box>())
+        wickOnly = dir == -1 ? close[1] < keyLvl : close[1] > keyLvl
+        ns = Setup.new(dir = dir, stage = wickOnly ? 2 : 1, qml = keyLvl, peak = swingVal, ext = (dir == -1 ? low : high), sTime = time, sweepBar = sb, breakBar = na, chochBar = na, chochTime = na, obTop = na, obBot = na, aPlus = false, note = wickOnly ? "Sweep done (wick)" : "Sweep: waiting close back", lns = array.new<line>(), lbs = array.new<label>(), bxs = array.new<box>())
         if showMarks
-            array.push(ns.lns, line.new(prevBar, prevSwing, sb + sweepMax, prevSwing, color = color.orange, style = line.style_dashed))
-            array.push(ns.lbs, label.new(prevBar, prevSwing, "QML", style = label.style_label_right, color = color.new(color.orange, 10), textcolor = color.white, size = size.tiny))
-            array.push(ns.lbs, tag(sb, swingVal, "Sweep", color.orange, dir == -1))
+            array.push(ns.lns, line.new(keyBar - 5, keyLvl, sb + sweepMax, keyLvl, color = color.orange, style = line.style_dashed))
+            array.push(ns.lbs, label.new(keyBar - 5, keyLvl, keyNm, style = label.style_label_right, color = color.new(color.orange, 10), textcolor = color.white, size = size.tiny))
+            array.push(ns.lbs, tag(sb, swingVal, "Sweep " + keyNm, color.orange, dir == -1))
         array.push(arr, ns)
     bool   anySig = false
     bool   anyAp  = false
@@ -665,7 +830,7 @@ posOf(string p) =>
     p == "Top left" ? position.top_left : p == "Bottom right" ? position.bottom_right : p == "Bottom left" ? position.bottom_left : p == "Middle right" ? position.middle_right : p == "Middle left" ? position.middle_left : position.top_right
 tSz = tblSize == "Tiny" ? size.tiny : tblSize == "Normal" ? size.normal : size.small
 
-var table dash = table.new(posOf(dashPos), 3, 22, bgcolor = color.new(color.black, 20), border_width = 1)
+var table dash = table.new(posOf(dashPos), 3, 23, bgcolor = color.new(color.black, 20), border_width = 1)
 // Compact mode keeps only header, structure, grade and status
 row(int r, string name, string s, string b) =>
     // Collapsed: one line with the grade for SHORT and LONG
@@ -690,6 +855,10 @@ statTxt(array<float> a, int b0) =>
     r = array.get(a, b0 + 2)
     n = w + l
     str.tostring(w, "#") + "/" + str.tostring(l, "#") + (n > 0 ? " · " + str.tostring(w / n * 100, "#") + "% · " + (r >= 0 ? "+" : "") + str.tostring(r, "#.#") + "R · " + fmtMoney(r * acct * riskPct / 100) : "")
+
+// "4H high 1.08720 · 12 bars ago" for the dashboard
+keyTxt(float v, string n, int b) =>
+    na(v) ? "—" : n + " " + str.tostring(v, format.mintick) + " · " + str.tostring(bar_index - b) + " bars ago"
 
 if showDash and barstate.islast
     [sb, sba, sbn, sc] = best(shorts)
@@ -724,7 +893,8 @@ if showDash and barstate.islast
     mTxt = (chop > chopMax or adx < adxMin ? "Sideways" : "Trending") + " · Chop " + str.tostring(chop, "#") + " · ADX " + str.tostring(adx, "#")
     mAct = useChop or useAdx ? (sideways ? "Entries paused" : "Entries allowed") : "Filter off"
     row(12, "Market", mTxt, mAct)
-    int rIdx = 13
+    row(13, "Last key level swept", keyTxt(kSH, kSHN, kSHB), keyTxt(kSL, kSLN, kSLB))
+    int rIdx = 14
     if allP or resRows == "Today"
         row(rIdx, "Today", statTxt(stDy, 0), statTxt(stDy, 3))
         rIdx += 1
@@ -775,6 +945,8 @@ scan(int dir, bool otherOpen, int trS, int othLoss) =>
     a   = ta.atr(14)
     qSide = regimeBad(chopIdx(), adxVal())   // v2 market filter
     qHiN  = ta.highest(high, liqLen)
+    [qkSH, qkSHB, qkSHN, qkSL, qkSLB, qkSLN, qk1, qk2, qk3, qk4, qk5, qk6] = keyLevels()
+    var int qUsedKey = na
     qLoN  = ta.lowest(low, liqLen)
     qph = ta.pivothigh(high, 1, 1)
     qpl = ta.pivotlow(low, 1, 1)
@@ -822,11 +994,14 @@ scan(int dir, bool otherOpen, int trS, int othLoss) =>
     inS  = not useSess or not na(time(timeframe.period, sessStr, "Asia/Kolkata"))
     newSwing  = dir == -1 ? not na(qph) : not na(qpl)
     swingVal  = dir == -1 ? qph : qpl
-    prevSwing = dir == -1 ? qPrevPH : qPrevPL
+    qKeyLvl   = dir == -1 ? qkSH : qkSL
+    qKeyBar   = dir == -1 ? qkSHB : qkSLB
+    qKeyOK    = not na(qKeyLvl) and qKeyBar >= bar_index - 1 - sweepMax and qKeyBar != qUsedKey and (dir == -1 ? swingVal >= qKeyLvl : swingVal <= qKeyLvl)
     fOff      = dir == -1 ? (qBearF ? 0 : 1) : (qBullF ? 0 : 1)
     fNow      = dir == -1 ? (qBearF or qBearF[1]) : (qBullF or qBullF[1])
     qLiqOK    = not useLiq or (dir == -1 ? swingVal >= qHiN : swingVal <= qLoN)
-    if recent and not busy and newSwing and not na(prevSwing) and (dir == -1 ? swingVal > prevSwing : swingVal < prevSwing) and qLiqOK
+    if recent and not busy and newSwing and qKeyOK and qLiqOK
+        qUsedKey := qKeyBar
         if array.size(arr) > 0
             for i = array.size(arr) - 1 to 0
                 old = array.get(arr, i)
@@ -839,8 +1014,8 @@ scan(int dir, bool otherOpen, int trS, int othLoss) =>
                     drop := j
                     break
             array.remove(arr, drop)
-        wickOnly = dir == -1 ? close[1] < prevSwing : close[1] > prevSwing
-        array.push(arr, SSetup.new(stage = wickOnly ? 2 : 1, qml = prevSwing, peak = swingVal, ext = (dir == -1 ? low : high), sTime = time, sweepBar = bar_index - 1, breakBar = na, chochBar = na, obTop = na, obBot = na, aPlus = false))
+        wickOnly = dir == -1 ? close[1] < qKeyLvl : close[1] > qKeyLvl
+        array.push(arr, SSetup.new(stage = wickOnly ? 2 : 1, qml = qKeyLvl, peak = swingVal, ext = (dir == -1 ? low : high), sTime = time, sweepBar = bar_index - 1, breakBar = na, chochBar = na, obTop = na, obBot = na, aPlus = false))
     bool   entry   = false
     bool   entryAp = false
     string det     = ""

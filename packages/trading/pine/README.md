@@ -5,11 +5,21 @@ Smart-money-concepts entry model: **Sweep → CHoCH + FVG → Order block → Re
 | File | What it is |
 |---|---|
 | `pentalock-v1.pine` | The original, kept unchanged for comparison. |
-| `pentalock-v2.pine` | v1 plus the filters below. With every v2 filter off it trades the same setups as v1. |
+| `pentalock-v2.pine` | Key-level sweeps only, plus the optional filters below. |
 
 ## What v2 changes
 
-**Always on (a fix, not a filter):** the stop is checked on the entry candle. v1 skipped that candle, so a spike that filled the entry and hit the stop in the same candle was missed and the trade could later count as a win. v2 results will look a little worse than v1 on the same data. That is the honest baseline.
+**Key levels only (always on, no setting):** a setup starts only when price sweeps a key level:
+
+- 1H swing high or low (3 candles each side)
+- 4H swing high or low (3 candles each side)
+- previous day high or low (PDH / PDL)
+
+The levels are built from completed 1H, 4H and daily candles on the chart's own data, so they never repaint. A level is live until price trades through it. That candle is the sweep, and price must then close back inside the level (the swept level replaces v1's QML). Each swept level can start only one setup. Live levels are drawn as dotted lines (red highs, teal lows) that stop where they are swept, the sweep tag names the level ("Sweep 4H high"), and the dashboard shows the last key high and low swept. The scanner uses the same rule.
+
+Expect far fewer trades than v1: mid-range sweeps of small 5m highs and lows no longer count.
+
+**Also always on (a fix, not a filter):** the stop is checked on the entry candle. v1 skipped that candle, so a spike that filled the entry and hit the stop in the same candle was missed and the trade could later count as a win. v2 results will look a little worse than v1 on the same data. That is the honest baseline.
 
 **Filters (group "v2 filters", all off by default):**
 
